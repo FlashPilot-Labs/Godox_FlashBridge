@@ -3,6 +3,9 @@ import hashlib
 import json
 import re
 import sys
+import secrets
+import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -12,6 +15,23 @@ from inspect_bin import inspect
 
 MAX_SIZE = 4 * 1024 * 1024
 cached = {}
+lock = threading.RLock()
+
+
+def check_layout(body):
+    if not 1024 <= len(body) <= 0xfb800:
+        return False
+    sp = int.from_bytes(body[:4], 'little')
+    if sp % 4 or not 0x20000000 < sp <= 0x20080000:
+        return False
+    for i in range(1, 16):
+        ptr = int.from_bytes(body[4*i:4*i+4], 'little')
+        if i > 3 and not ptr:
+            continue
+        if not (ptr % 2 and 0x08004840 <= ptr < 0x08004800 + len(body)):
+            return False
+    return True
+
 
 class Web(BaseHTTPRequestHandler):
     def reply(self, body, kind='application/json', code=200):
@@ -26,13 +46,14 @@ class Web(BaseHTTPRequestHandler):
         path = ROOT / '.local' / 'fixture.txt'
         return path.read_text(encoding='utf8').strip() if path.is_file() else 'waiting'
 
-    def status(self):
+    def snapshot(self):
         state = self.fixture_state()
         if state == 'offline':
-            return self.reply(b'', code=503)
-        values = dict(version='0.2 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
+            return None
+        values = dict(version='0.3 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
                       connections=0,attempts=0,reports=0,psram=8388608,capacity=MAX_SIZE,size=0,
-                      filename='',sha256='',footer='',tag='')
+                      filename='',sha256='',footer='',tag='',phase='idle',confirmed=0,total=0,
+                      token='',active=False,error='',blocked='file')
         if state != 'waiting':
             values.update(vid=0x0483,pid=0x572b,revision=0x0200,product='USB HID',attempts=2,
                           connections=1,**{'in':129,'out':1})
@@ -42,6 +63,29 @@ class Web(BaseHTTPRequestHandler):
         if state == 'identified':
             values.update(identity='X3S',reports=1)
         values.update(cached)
+        started = values.pop('started', None)
+        ok = values.pop('layout',False)
+        if started is not None:
+            age = time.monotonic() - started
+            phase = 'handshake' if age < 1 else 'prepare' if age < 2 else 'writing' if age < 12 else 'done'
+            ack = int(values['total'] * min(1,max(0,(age-2)/10)))
+            values.update(active=age<12, phase=phase, confirmed=ack, blocked='busy' if age<12 else 'replug')
+        elif values['size']:
+            if values['footer']=='invalid':
+                values.update(blocked='footer')
+            elif state not in ['identified','no_reply']:
+                values.update(blocked='device')
+            elif (state=='identified' or values['footer']) and 'X3S' not in values['tag']:
+                values.update(blocked='model')
+            else:
+                values.update(blocked='' if ok else 'format')
+        return values
+
+    def status(self):
+        with lock:
+            values = self.snapshot()
+        if values is None:
+            return self.reply(b'', code=503)
         self.reply(json.dumps(values).encode())
 
     def do_GET(self):
@@ -52,8 +96,22 @@ class Web(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        with lock:
+            return self.dispatch()
+
+    def dispatch(self):
         if self.headers.get('X-FlashBridge') != '1':
             return self.send_error(400)
+        d = self.snapshot()
+        if d is None or d['active']:
+            return self.reply(b'busy', 'text/plain', 409)
+        if self.path == '/api/start':
+            target='tagged' if d['identity'] else 'manual-x3s'
+            expected=f"{d['connections']}/{d['token']}/{d['sha256']}/{target}"
+            if d['blocked'] or self.headers.get('X-Confirm') != expected:
+                return self.reply(b'stale', 'text/plain', 409)
+            cached.update(started=time.monotonic())
+            return self.status()
         if self.path == '/api/clear':
             cached.clear()
             return self.status()
@@ -75,7 +133,10 @@ class Web(BaseHTTPRequestHandler):
         name = self.headers.get('X-File-Name', '')
         cached.update(size=n, sha256=digest, filename=name if len(name) <= 180 else '')
         try:
-            model = inspect(body)['model_hint']
+            report = inspect(body)
+            cached.update(total=report['blocks'],layout=check_layout(body[:report['body_bytes']]),
+                          token=secrets.token_hex(8))
+            model = report['model_hint']
             if model is not None:
                 cached.update(footer='md5', tag=model[:96])
         except ValueError:

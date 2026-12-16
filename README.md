@@ -1,6 +1,6 @@
-# FlashBridge 0.2
+# FlashBridge 0.3
 
-面向 YD-ESP32-S3 N16R8 的离线设备检测版。手机连接板载热点后，可以查看 USB 插拔、查询 G3 设备标识、上传本地 BIN 并核对摘要。支持一个直连设备和一部手机。网页和文件使用版本号 0.2，ESP-IDF 应用描述符的构建号为 1。当前版本没有擦除、写入、重启神牛设备的指令，也不会更新 ESP32 自身。
+ESP32-S3 N16R8 离线 USB 升级桥。手机连接板载热点即可检测设备、上传 BIN 并手动确认升级。版本 0.3 为实验版，已用模拟接收端验证报文和手机操作，尚待 X3-S 实机写入验证。支持一台 USB 设备和一部手机。
 
 [安装和实机测试](docs/quickstart.md) · [G3 通信与供电调查](docs/research.md)
 
@@ -29,21 +29,23 @@ python tools/package.py
 New-Item -ItemType Directory -Force .local
 gcc -std=c11 -Wall -Wextra -Werror -Ifirmware/src tests/test_model.c firmware/src/model.c -o .local/test_model.exe
 .\.local\test_model.exe
+gcc -std=c11 -Wall -Wextra -Werror -Ifirmware/src tests/test_upgrade.c firmware/src/model.c firmware/src/upgrade.c -o .local/test_upgrade.exe
+.\.local\test_upgrade.exe
 node tests/test_upload.js
 python -B tests/test_preview.py
 python tests/preview.py
 ```
 
-访问 http://127.0.0.1:18731/ 。模拟器不接触 USB。可在第二个窗口执行 `Set-Content .local/fixture.txt identified` 模拟有效回包，其他状态包括 `waiting`、`no_reply`、`invalid_reply`、`other`、`offline`。页面上的 DEMO 标识代表模拟数据。停止服务按 Ctrl+C。
+访问 http://127.0.0.1:18731/ 。模拟器不接触 USB。可在第二个窗口执行 `Set-Content .local/fixture.txt identified` 模拟有效回包，其他状态包括 `waiting`、`no_reply`、`invalid_reply`、`other`、`offline`。页面上的 DEMO 标识代表模拟数据。切换到 `no_reply` 并选择符合 X3-S 应用布局的固件可预览人工确认和进度。演示进度用计时器模拟，不能用于估算实际速度。停止服务按 Ctrl+C。可向 `test_upgrade.exe` 传入多个无尾标 X3-S 样本路径，独立逐包检查实际发送代码的输出。
 
 用 `python tools/inspect_bin.py 文件名.bin` 离线检查文件摘要、可选的 G3 尾部和分块数量。它不会打开设备。
 
 ## 架构
 
-Core 0 运行热点和 HTTP 服务，Core 1 运行 USB Host 守护任务与事件处理。长度为 1 的队列保留最新设备快照。USB 任务不读文件缓存，HTTP 不直接访问 USB。核心仍共享内存和系统资源。
+Core 0 运行热点和 HTTP 服务，Core 1 运行 USB Host 守护任务和 USB 事件循环。HTTP 任务串行管理 4 MiB PSRAM 缓存。USB 任务通过队列发布设备状态和进度。上传和清除只在没有任务时开放。排队后，缓存只读，USB 任务发布终态后才允许复用。重新接入设备或上传新文件都会使旧页面的确认失效。
 
-上传采用原始二进制请求，最大 4 MiB，使用独立的 PSRAM 缓存。手机读取一次所选文件，用同一份数据计算 SHA-256 并上传。板端重新计算 PSRAM 中的数据摘要，与本次请求的校验值比对。无需维护版本清单。文件名只用于显示，不能证明型号或来源。新上传覆盖前先使旧记录失效。若上传中断、读取超时或摘要计算失败，页面不会把部分数据列为完整文件。缓存分配失败时保留设备检测功能。HTTP 请求串行处理，上传期间网页的设备状态在上传结束后同步。
+上传采用原始二进制请求。手机和板端分别计算 SHA-256，提交前再核对缓存。所有摘要均针对当前文件。标签文件需通过正文 MD5，返回型号的设备要求标签包含其标识。未收到型号的 Godox_IAP 仅允许人工核对 X3-S 应用布局。文件结构、摘要和设备标识均无法证明固件来源安全。
 
-## 实机验证范围
+## 验证范围
 
-FlashBridge 0.2 已在一台 X3-S 上读到 `Godox_IAP`、`0483 / 572B` 和端点 `0x81 / 0x01`。两次查询无型号回包，可在模拟器用 `no_reply` 重现。这个结果只确认 USB 枚举。插拔后重新枚举、升级应答、长时间供电及写入可靠性仍需实测。
+0.2 已在一台 X3-S 上读到 Godox_IAP 和预期 USB 接口，两次查询没有型号回包。0.3 已在 ESP32-S3 上验证启动、PSRAM 自检、热点和 USB 等待状态。模拟接收端用原厂 V1.25 和 FlashPilot 0.38 样本核对了全部报文。尚未验证真实设备的应答内容、写入结果和重启。正式使用前请准备好电脑端 G3 和原厂恢复固件。

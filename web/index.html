@@ -33,6 +33,14 @@ progress{accent-color:var(--green);width:100%;height:6px;display:block;margin:12
 details{font-size:13px;color:var(--muted)}summary{cursor:pointer;color:#e4e4e7}details p{margin-top:12px}
 footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-spacing:.2px}
 [hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
+#start,#confirm{background:var(--green);color:#04180f;width:100%;min-height:46px;font-weight:650;margin-top:14px}
+#start:disabled{background:#28282b;color:#bbb;opacity:1}
+#stage{padding:15px 18px;border-top:1px solid var(--line)}#count{color:var(--green);font-variant-numeric:tabular-nums}
+#stageMsg{overflow-wrap:anywhere}#stageTitle{font-size:14px}#stage[data-error=true] #stageTitle{color:var(--red)}
+dialog{width:min(400px,calc(100% - 28px));margin:auto;padding:20px;background:#141416;color:#f4f4f5;border:1px solid #36363b;border-radius:16px}
+dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 0;overflow-wrap:anywhere}
+#target{color:var(--amber)}#reviewFile{font-weight:600}#cancel{margin-top:6px;width:100%;color:#ccc}
+.check{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer}#accept{margin:2px 0;width:19px;height:19px;flex:none;accent-color:var(--green)}
 @media(max-width:350px){main{padding:20px 12px}.pad,.line{padding:14px}#indicator{display:none}}
 </style>
 </head>
@@ -66,8 +74,14 @@ footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-sp
       <p id="verified"></p><p class="hint" id="classification"></p>
       <details id="checksum"><summary>查看 SHA-256 校验值</summary><code id="hash"></code></details>
     </div>
+    <div id="stage" hidden>
+      <div class="line" style="padding:0"><h2 id="stageTitle" aria-live="polite"></h2><span id="count" class="tag"></span></div>
+      <progress id="progress" hidden></progress>
+      <p id="stageMsg" class="hint"></p>
+      <button id="start" disabled>开始升级</button>
+    </div>
   </div>
-  <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>本版仅检测设备和核对文件。固件暂存在内存中，断电清空，不会写入神牛设备。</span></p>
+  <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>实验版 · 上传只会缓存文件。确认升级后请保持供电和 USB 连接，网页断开时请重新连接查看进度。</span></p>
 </section>
 <section id="info" hidden>
   <div class="card">
@@ -90,6 +104,13 @@ footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-sp
 </section>
 <footer>FlashBridge <span id="version"></span>　·　Ha.</footer>
 </main>
+<dialog id="review" aria-labelledby="reviewTitle">
+  <h2 id="reviewTitle">确认升级设备</h2>
+  <p id="reviewFile"></p><p id="target"></p>
+  <p class="hint">实验功能。写入会覆盖机身固件，选错文件或断电可能导致无法开机。请备好原厂恢复文件和电脑端 G3。</p>
+  <label class="check"><input type="checkbox" id="accept"><span id="acceptText"></span></label>
+  <button id="confirm" disabled>确认写入</button><button id="cancel" autofocus>取消</button>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -100,17 +121,76 @@ const states={
  starting:['正在启动 USB','请稍候。'],
  waiting:['等待连接设备','请将神牛设备切换到升级模式，接入原生 USB 口。'],
  query:['正在查询设备','已检测到匹配的 HID 接口，正在等待型号信息。'],
- identified:['已收到设备信息','设备返回的型号信息已通过报文校验。'],
+ identified:['已连接设备','设备返回的型号信息已通过报文校验。'],
  other:['已接入其他 USB 设备','设备编号与 G3 不符，未发送查询。'],
  layout:['USB 接口不匹配','未找到预期的 HID 端点，未发送查询。'],
- no_reply:['已检测到 USB 设备','未收到型号信息，可能是旧版升级接口。'],
+ no_reply:['已连接设备','设备没有返回型号，请手动核对机身和固件。'],
  invalid_reply:['设备返回信息异常','没有有效的型号回包，请查看连接详情。'],
  host_error:['USB 主机启动失败','请检查开发板和启动日志。'],
  io_error:['USB 通信异常','请检查供电和数据线，再重新连接。'],
  open_error:['无法读取设备','请重新接入 USB 设备。'],
  offline:['与 FlashBridge 断开','请连接 FlashBridge 热点，页面会自动重连。']
 };
-let busy=false, online=false, limit=0, serial=0;
+let busy=false, online=false, limit=0, serial=0, snapshot=null, pending='';
+const stages={queued:'正在准备任务',handshake:'正在等待设备应答',prepare:'正在准备写入',writing:'正在写入固件',done:'设备已应答全部数据块'};
+const failures={timeout:'等待设备超时',removed:'USB 已断开',io:'USB 传输失败',reply:'设备应答异常',changed:'设备连接已变化'};
+const blocks={device:'请接入处于升级模式的受支持设备。',replug:'要再次升级，请重新接入升级模式。',
+ model:'固件型号无法与设备匹配，请检查型号和文件。',footer:'固件尾部校验异常，请重新获取文件。',
+ format:'文件结构不符合支持的应用固件格式。请检查是否选错文件。'};
+function key(d){
+ return d&&!d.blocked&&d.token&&d.size&&!d.active?
+  [d.connections,d.token,d.sha256,d.identity?'tagged':'manual-x3s'].join('/'):'';
+}
+function stage(d){
+ snapshot=d;
+ if(pending && pending!==key(d)) $('review').close();
+ $('stage').hidden=!d.size||busy;
+ if(!d.size||busy) return;
+ const error=d.error, done=d.phase==='done', ready=!!key(d);
+ const count=d.confirmed||0, total=d.total||0;
+ let title=ready?'等待确认':'暂时无法升级', msg=blocks[d.blocked]||
+   (d.identity?'请核对固件和机身型号。':'此连接仅支持手动确认 X3-S 应用固件。');
+ if(d.active){
+  title=stages[d.phase]||'升级中';msg='保持供电，请勿拔线。进度按设备应答的块数计算。';
+ }else if(error){
+  title=(failures[error]||'通信失败')+' · '+(stages[d.phase]||'任务已停止');
+  msg='已停止，未自动重试。若设备无法开机，请用电脑端 G3 恢复原厂固件。';
+ }else if(done){
+  title=stages.done; msg='检查机身是否正常启动，并核对设备信息中的版本。';
+ }
+ if((error||done)&&ready)msg+=' 已重新接入，请再次核对设备。';
+ $('stage').dataset.error=String(!!error);
+ text('stageTitle',title);text('stageMsg',msg);
+ $('count').textContent=total?(d.active||error||done?count+' / '+total:total+' 块'):'';
+ $('progress').hidden=!d.active&&!done&&!error;
+ $('progress').max=total||1;
+ if(d.active&&d.phase!=='writing') $('progress').removeAttribute('value');
+ else $('progress').value=count;
+ $('start').hidden=!!d.active||((!!error||done)&&!ready);
+}
+$('start').onclick=()=>{
+ const d=snapshot;if(busy||!online||!key(d))return;
+ pending=key(d); $('accept').checked=false; $('confirm').disabled=true;
+ text('reviewFile',displayName(d.filename)+' · '+d.total+' 块');
+ text('target',d.identity?'设备返回型号 '+d.identity+'，文件标注 '+d.tag:'设备仅报告 Godox_IAP，无法自动确认型号。');
+ text('acceptText',d.identity?'我已核对机身型号和文件，确认适用于此设备。':'我确认已连接 X3-S，所选文件是适用于 X3-S 的应用固件。');
+ $('review').showModal();
+};
+$('review').onclose=()=>{pending=''};
+$('cancel').onclick=()=>$('review').close();
+$('accept').onchange=()=>{$('confirm').disabled=!$('accept').checked};
+$('confirm').onclick=async()=>{
+ const approval=pending;
+ if(busy||!online||!approval||approval!==key(snapshot)||!$('accept').checked)return;
+ busy=true;++serial;$('review').close();buttons();notify('');text('start','正在提交…');
+ const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),12000);
+ try{
+  const r=await fetch('/api/start',{method:'POST',signal:ctrl.signal,headers:{'X-FlashBridge':'1','X-Confirm':approval}});
+  if(!r.ok){notify(await r.text());show(null)}
+  else{const d=await r.json();busy=false;show(d)}
+ }catch(e){show(null);notify('确认结果暂时未知，请恢复连接查看进度，切勿拔线。')}
+ finally{clearTimeout(timer);busy=false;text('start','开始升级');buttons();poll()}
+};
 function tab(info){
  $('home').hidden=info; $('info').hidden=!info;
  $('homeTab').setAttribute('aria-pressed',String(!info));
@@ -119,8 +199,10 @@ function tab(info){
 $('homeTab').onclick=()=>tab(false);
 $('infoTab').onclick=()=>tab(true);
 function buttons(){
- $('file').disabled=busy||!online||!limit;
- $('clear').disabled=busy||!online;
+ const lock=busy||!online||!!snapshot?.active;
+ $('file').disabled=lock||!limit;
+ $('clear').disabled=lock;
+ $('start').disabled=lock||!key(snapshot);
 }
 function show(d){
  online=!!d; d=d||{state:'offline'};
@@ -155,7 +237,8 @@ function show(d){
   text('classification',message);
   $('classification').style.color=invalid?'var(--red)':'';
  }
- buttons();
+ if(d.active||d.phase==='done')notify('');
+ stage(d);buttons();
 }
 async function poll(){
  if(busy||document.hidden) return;
@@ -229,11 +312,11 @@ function displayName(value){
  try{return decodeURIComponent(value||'')||'已上传 BIN'}catch(e){return '已上传 BIN'}
 }
 async function send(file){
- if(busy||!online) return;
+ if(busy||!online||snapshot?.active) return;
  if(file&&(!/\.bin$/i.test(file.name)||!file.size||file.size>limit)){
   notify('请选择非空的 .bin 文件，最大 '+mib(limit)+'。'); return;
  }
- busy=true; ++serial; buttons(); notify(''); $('result').hidden=true;
+ busy=true; ++serial; buttons(); notify(''); $('result').hidden=true;$('stage').hidden=true;
  text('pick',file?'正在读取文件…':'正在清除…');
  $('upload').hidden=!file; $('bar').value=0;
  let body=null,expected='';

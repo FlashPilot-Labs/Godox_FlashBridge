@@ -1,3 +1,3 @@
-idf_component_register(SRCS "main.c" "usb.c" "model.c" "http.c"
+idf_component_register(SRCS "main.c" "usb.c" "model.c" "upgrade.c" "http.c"
     PRIV_REQUIRES esp_wifi esp_event esp_netif esp_http_server esp_timer nvs_flash mbedtls
     EMBED_TXTFILES "../../web/index.html")

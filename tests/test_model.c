@@ -104,16 +104,17 @@ static void test_images(void)
                      0xaa,0x55,0x66,0x99,0x77,0x88,0x22,0x33};
     info.size = sizeof(pkg);
     fb_check_footer(&info,pkg,verify_fixture);
+    CHECK(info.body_size==3);
     CHECK(!strcmp(info.footer,"md5") && !strcmp(info.label,"X3S"));
     for (size_t i=0;i<sizeof(pkg);i++) {
         info.size = i;
         fb_check_footer(&info,pkg,verify_fixture);
-        CHECK(!info.footer[0] && !info.label[0]);
+        CHECK(info.body_size==i && !info.footer[0] && !info.label[0]);
     }
     info.size = sizeof(pkg);
     pkg[0] ^= 1;
     fb_check_footer(&info,pkg,verify_fixture);
-    CHECK(!strcmp(info.footer,"invalid") && !info.label[0]);
+    CHECK(!info.body_size && !strcmp(info.footer,"invalid") && !info.label[0]);
     pkg[0] ^= 1;
     pkg[23] = 255;
     fb_check_footer(&info,pkg,verify_fixture);

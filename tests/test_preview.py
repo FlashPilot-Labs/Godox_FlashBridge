@@ -7,10 +7,11 @@ from unittest.mock import patch
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from urllib.parse import quote
-from preview import ThreadingHTTPServer, Web, MAX_SIZE
+from preview import ThreadingHTTPServer, Web, MAX_SIZE, cached
 
 class TestUpload(unittest.TestCase):
     def setUp(self):
+        cached.clear()
         box = ThreadingHTTPServer(('127.0.0.1',0),Web)
         threading.Thread(target=box.serve_forever,daemon=True).start()
         self.addCleanup(box.server_close)
@@ -18,9 +19,11 @@ class TestUpload(unittest.TestCase):
         self.url = 'http://127.0.0.1:%s/api/' % box.server_port
         self.send('clear',b'')
 
-    def send(self,action,data=None,sha=None,name='新固件 1.50.bin'):
+    def send(self,action,data=None,sha=None,name='新固件 1.50.bin',confirm=None):
         headers={'Content-Type':'application/octet-stream', 'X-FlashBridge':'1',
                  'X-File-Name':quote(name)}
+        if confirm is not None:
+            headers['X-Confirm']=confirm
         if sha is not None:
             headers['X-File-SHA256']=sha
         with urlopen(Request(self.url+action,data=data,headers=headers),timeout=5) as res:
@@ -41,6 +44,31 @@ class TestUpload(unittest.TestCase):
             d = self.send('status')
             self.assertFalse(d['product'] or d['identity'] or d['vid'] or d['pid'])
             self.assertEqual(d['size'], len(body))
+
+    @patch.object(Web, 'fixture_state', return_value='no_reply')
+    def test_confirmation(self,_):
+        body = bytes.fromhex('c0770420 f94a0008 654b0008 fd4b0008') + bytes(2048)
+        digest = hashlib.sha256(body).hexdigest()
+        def upload_key():
+            d=self.send('image',body,digest)
+            self.assertEqual((d['total'], d['blocked'], d['phase']), (3,'','idle'))
+            return '1/'+d['token']+'/'+digest+'/manual-x3s'
+        old=upload_key()
+        new=upload_key()
+        for key in [None,old,'2'+new[1:],new.replace('manual-x3s','tagged')]:
+            with self.assertRaises(HTTPError) as ex:
+                self.send('start',b'',confirm=key)
+            self.assertEqual(ex.exception.code,409)
+        self.assertTrue(self.send('start',b'',confirm=new)['active'])
+        for action in ['start','clear','image']:
+            with self.assertRaises(HTTPError) as ex:
+                self.send(action,b'',confirm=new)
+            self.assertEqual(ex.exception.code,409)
+        cached['started']-=7
+        self.assertEqual(self.send('status')['phase'],'writing')
+        cached['started']-=7
+        self.assertEqual(self.send('status')['confirmed'],3)
+        self.assertEqual(self.send('status')['blocked'],'replug')
 
     def test_arbitrary_images(self):
         for body in [b'x',b'x'*1024, b'y'*1024,b'z'*MAX_SIZE]:

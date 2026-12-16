@@ -55,21 +55,32 @@ void g3_query(uint8_t packet[G3_PACKET])
 {
     // Windows HIDAPI prepends a zero report-ID placeholder. It is not payload.
     memset(packet, 0, G3_PACKET);
+    g3_seal(packet, 0xa0);
+}
+
+void g3_seal(uint8_t packet[G3_PACKET], uint8_t command)
+{
     packet[0] = 0xaa;
     packet[1] = 0x55;
-    packet[2] = 0xa0;
+    packet[2] = command;
     uint32_t sum = report_sum(packet);
     for (unsigned i = 0; i < 4; i++) packet[63 - i] = (uint8_t)(sum >> (8 * i));
+}
+
+bool g3_valid(const uint8_t *p, size_t length)
+{
+    if (length != G3_PACKET || p[0] != 0xaa || p[1] != 0x55) return false;
+    uint32_t sum = report_sum(p);
+    for (unsigned i = 0; i < 4; i++) {
+        if (p[63 - i] != (uint8_t)(sum >> (8 * i))) return false;
+    }
+    return true;
 }
 
 bool g3_identity(const uint8_t *p, size_t length, char identity[G3_MODEL + 1])
 {
     identity[0] = 0;
-    if (length != G3_PACKET || p[0] != 0xaa || p[1] != 0x55 || p[2] != 0xa1) return false;
-    uint32_t sum = report_sum(p);
-    for (unsigned i = 0; i < 4; i++) {
-        if (p[63 - i] != (uint8_t)(sum >> (8 * i))) return false;
-    }
+    if (!g3_valid(p, length) || p[2] != 0xa1) return false;
     for (unsigned i = 3; i < 3 + G3_MODEL && p[i]; i++) {
         if (p[i] < 32 || p[i] > 126 || p[i] == '"' || p[i] == '\\') return false;
     }
@@ -83,15 +94,18 @@ void fb_check_footer(image_t *info, const uint8_t *data, md5_check_t verify)
 {
     const uint8_t marker[] = {0xaa,0x55,0x66,0x99,0x77,0x88,0x22,0x33};
     const size_t n = info->size;
+    info->body_size = n;
     info->footer = "";
     info->label[0] = 0;
     if (n < 8 || memcmp(data + n - 8, marker, 8)) return;
+    info->body_size = 0;
     info->footer = "invalid";
     if (n <= 26) return;
     const size_t len = data[n - 10] | ((size_t)data[n - 9] << 8);
     if (len >= n - 26 || len == 0) return;
     size_t body = n - len - 26;
     if (!verify(data, body, data + body)) return;
+    info->body_size = body;
     info->footer = "md5";
     fb_printable(info->label, sizeof(info->label), data + body + 16, len, 1);
 }

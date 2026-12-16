@@ -1,3 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/model.h" FB_VERSION_LINE REGEX "^#define FB_VERSION ")
+string(REGEX MATCH "[0-9]+[.][0-9]+" PROJECT_VER "${FB_VERSION_LINE}")
 project(FlashBridge)

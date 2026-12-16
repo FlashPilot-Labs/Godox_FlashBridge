@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FB_VERSION "0.2"
+#define FB_VERSION "0.3"
 #define FB_NAME_MAX 180
 #define FB_CAPACITY (4u * 1024 * 1024)
 #define G3_PACKET 64
@@ -24,7 +24,7 @@ typedef struct {
 } device_t;
 
 typedef struct {
-    size_t size;
+    size_t size, body_size;
     char sha256[65];
     char filename[FB_NAME_MAX + 1]; // URI-encoded display name only
     const char *footer;
@@ -32,6 +32,8 @@ typedef struct {
 } image_t;
 
 bool g3_find_interface(const uint8_t *config, size_t bytes, hid_pair_t *pair);
+void g3_seal(uint8_t packet[G3_PACKET], uint8_t command);
+bool g3_valid(const uint8_t *packet, size_t length);
 void g3_query(uint8_t packet[G3_PACKET]);
 bool g3_identity(const uint8_t *packet, size_t length, char identity[G3_MODEL + 1]);
 typedef bool (*md5_check_t)(const uint8_t *data, size_t len, const uint8_t *reference);
