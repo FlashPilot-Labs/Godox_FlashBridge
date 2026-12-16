@@ -22,9 +22,12 @@ class Web(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def fixture_state(self):
+        path = ROOT / '.local' / 'fixture.txt'
+        return path.read_text(encoding='utf8').strip() if path.is_file() else 'waiting'
+
     def status(self):
-        state_file = ROOT / '.local' / 'fixture.txt'
-        state = state_file.read_text(encoding='utf8').strip() if state_file.is_file() else 'waiting'
+        state = self.fixture_state()
         if state == 'offline':
             return self.reply(b'', code=503)
         values = dict(version='0.2 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
@@ -33,6 +36,9 @@ class Web(BaseHTTPRequestHandler):
         if state != 'waiting':
             values.update(vid=0x0483,pid=0x572b,revision=0x0200,product='USB HID',attempts=2,
                           connections=1,**{'in':129,'out':1})
+        if state == 'no_reply':
+            # X3-S on FlashBridge 0.2. USB enumeration alone supplies no model.
+            values.update(product='Godox_IAP')
         if state == 'identified':
             values.update(identity='X3S',reports=1)
         values.update(cached)

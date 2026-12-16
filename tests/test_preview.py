@@ -3,6 +3,7 @@ import hashlib
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -24,6 +25,22 @@ class TestUpload(unittest.TestCase):
             headers['X-File-SHA256']=sha
         with urlopen(Request(self.url+action,data=data,headers=headers),timeout=5) as res:
             return json.load(res)
+
+    def test_iap_without_model(self):
+        body = b'x' * 1024
+        with patch.object(Web, 'fixture_state', return_value='no_reply'):
+            d = self.send('status')
+            self.assertEqual((d['vid'], d['pid'], d['revision']), (0x0483, 0x572b, 0x0200))
+            self.assertEqual((d['in'], d['out']), (0x81, 0x01))
+            self.assertEqual((d['product'], d['attempts'], d['reports']), ('Godox_IAP', 2, 0))
+            self.assertEqual(d['identity'], '')
+            upload = self.send('image', body, hashlib.sha256(body).hexdigest(), 'X3-S.bin')
+            self.assertEqual(upload['identity'], '')
+            self.assertEqual(upload['state'], 'no_reply')
+        with patch.object(Web, 'fixture_state', return_value='waiting'):
+            d = self.send('status')
+            self.assertFalse(d['product'] or d['identity'] or d['vid'] or d['pid'])
+            self.assertEqual(d['size'], len(body))
 
     def test_arbitrary_images(self):
         for body in [b'x',b'x'*1024, b'y'*1024,b'z'*MAX_SIZE]:
