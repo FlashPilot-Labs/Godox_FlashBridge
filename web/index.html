@@ -24,7 +24,10 @@ nav button{flex:1;color:var(--muted);min-height:36px;font-size:13px}nav [aria-pr
 #file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.choose:focus-within{outline:2px solid var(--green);outline-offset:4px}.choose:has(:disabled){opacity:.45}
 #clear{min-height:34px;font-size:13px;color:#fda4af;padding:0}button:active,.choose:active{opacity:.75}
 #result{padding:16px 18px;border-top:1px solid var(--line)}#hash{display:block;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,monospace;margin:6px 0;color:#cdced4}
-#name,#notice,#classification{overflow-wrap:anywhere}#notice{color:var(--red);margin-top:12px;font-size:13px}
+#name,#notice,#classification,#filename{overflow-wrap:anywhere}
+#filename{min-width:0;font-size:14px;line-height:1.5}#clear{flex:none}
+#verified{font-size:13px;color:var(--green);margin-top:4px}
+#checksum{margin-top:12px}#checksum summary{color:var(--muted);font-size:12px}#notice{color:var(--red);margin-top:12px;font-size:13px}
 progress{accent-color:var(--green);width:100%;height:6px;display:block;margin:12px 0}
 .help{display:flex;gap:9px;font-size:13px;color:var(--muted);padding:0 4px}.help svg{margin-top:2px}
 details{font-size:13px;color:var(--muted)}summary{cursor:pointer;color:#e4e4e7}details p{margin-top:12px}
@@ -59,8 +62,9 @@ footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-sp
       <p id="notice" role="alert" hidden></p>
     </div>
     <div id="result" hidden>
-      <div class="line" style="padding:0"><h2 id="known"></h2><button id="clear">清除</button></div>
-      <p class="hint" id="bytes"></p><code id="hash"></code><p class="hint" id="classification"></p>
+      <div class="line" style="padding:0"><h2 id="filename"></h2><button id="clear">清除</button></div>
+      <p id="verified"></p><p class="hint" id="classification"></p>
+      <details id="checksum"><summary>查看 SHA-256 校验值</summary><code id="hash"></code></details>
     </div>
   </div>
   <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>本版仅检测设备和核对文件。固件暂存在内存中，断电清空，不会写入神牛设备。</span></p>
@@ -138,15 +142,18 @@ function show(d){
  $('result').hidden=!d.size;
  text('pick',busy?'处理中…':d.size?'更换固件':'选择并上传固件');
  if(d.size){
-  text('known',d.known||(d.footer==='md5'?'G3 格式固件':'未收录的固件'));
-  text('bytes',d.size.toLocaleString()+' 字节 · SHA-256');
+  text('filename',displayName(d.filename));
+  text('verified','上传校验通过 · '+d.size.toLocaleString()+' 字节');
   text('hash',d.sha256);
-  const message=d.known?'摘要与已收录样本一致。':
-    d.footer==='invalid'?'G3 文件尾部或摘要异常，请重新获取文件。':
-    d.footer==='md5'?'正文校验通过。文件标注为 '+(d.tag||'未知')+'，适用型号待确认。':
-    '已缓存，无法确认适用型号或完整性。';
+  const invalid=d.footer==='invalid';
+  let message='文件未提供型号信息，请自行核对适用设备。';
+  if(invalid) message='G3 文件校验失败，请重新获取固件。';
+  else if(d.footer==='md5'){
+   message='G3 正文校验通过。文件标注为 '+(d.tag||'未知')+'。';
+   if(d.identity) message+='设备报告为 '+d.identity+'。';
+  }
   text('classification',message);
-  $('classification').style.color=d.footer==='invalid'?'var(--red)':'';
+  $('classification').style.color=invalid?'var(--red)':'';
  }
  buttons();
 }
@@ -162,30 +169,112 @@ async function poll(){
  finally{clearTimeout(timer)}
 }
 function notify(s){$('notice').textContent=s; $('notice').hidden=!s}
-function send(file){
+// WebCrypto is often unavailable on http://192.168.4.1. Keep SHA-256 offline
+// on those browsers too. The uploader limits the input to 4 MiB.
+function sha256Local(buffer){
+ const k=[
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+ ];
+ const h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+ const r=(v,n)=>(v>>>n)|(v<<(32-n)), w=new Uint32Array(64);
+ const length=buffer.byteLength, padded=new Uint8Array(Math.ceil((length+9)/64)*64);
+ padded.set(new Uint8Array(buffer)); padded[length]=128;
+ const data=new DataView(padded.buffer);
+ data.setUint32(padded.length-4,length*8);
+ for(let pos=0;pos<padded.length;pos+=64){
+  for(let i=0;i<16;i++) w[i]=data.getUint32(pos+i*4);
+  for(let i=16;i<64;i++){
+   const x=w[i-15],y=w[i-2];
+   w[i]=w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10));
+  }
+  let [a,b,c,d,e,f,g,z]=h;
+  for(let i=0;i<64;i++){
+   const t1=z+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+k[i]+w[i];
+   const t2=(r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c));
+   z=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+  }
+  h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=z;
+ }
+ return Array.from(h,x=>x.toString(16).padStart(8,'0')).join('');
+}
+async function fileHash(buffer){
+ if(globalThis.crypto && globalThis.crypto.subtle){
+  try{
+   const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);
+   return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  }catch(e){ /* local fallback */ }
+ }
+ return sha256Local(buffer);
+}
+function nameHeader(value){
+ const chars=Array.from(value);
+ let encoded=encodeURIComponent(value);
+ if(encoded.length<=180) return encoded;
+ let left='',right='';
+ while(chars.length){
+  const a=encodeURIComponent(chars.shift()),b=encodeURIComponent(chars.pop()||'');
+  if((left+right+a+b).length>177) break;
+  left+=a;right=b+right;
+ }
+ return left+'...'+right;
+}
+function displayName(value){
+ try{return decodeURIComponent(value||'')||'已上传 BIN'}catch(e){return '已上传 BIN'}
+}
+async function send(file){
  if(busy||!online) return;
  if(file&&(!/\.bin$/i.test(file.name)||!file.size||file.size>limit)){
   notify('请选择非空的 .bin 文件，最大 '+mib(limit)+'。'); return;
  }
  busy=true; ++serial; buttons(); notify(''); $('result').hidden=true;
- text('pick',file?'正在上传…':'正在清除…');
+ text('pick',file?'正在读取文件…':'正在清除…');
  $('upload').hidden=!file; $('bar').value=0;
+ let body=null,expected='';
+ if(file){
+  text('name',file.name);
+  try{
+   body=await file.arrayBuffer();
+   if(body.byteLength!==file.size) throw Error();
+   expected=await fileHash(body);
+  }catch(e){
+   busy=false; $('upload').hidden=true; buttons();
+   notify('手机无法读取所选文件，请重新选择。'); poll(); return;
+  }
+  text('pick','正在上传…');
+ }
  const x=new XMLHttpRequest();
  x.open('POST',file?'/api/image':'/api/clear'); x.timeout=97000;
  x.setRequestHeader('X-FlashBridge','1');
  if(file){
-  x.setRequestHeader('Content-Type','application/octet-stream'); text('name',file.name);
+  x.setRequestHeader('Content-Type','application/octet-stream');
+  x.setRequestHeader('X-File-SHA256',expected);
+  x.setRequestHeader('X-File-Name',nameHeader(file.name));
   x.upload.onprogress=e=>{if(e.lengthComputable){
    const pc=Math.floor(100*e.loaded/e.total); $('bar').value=pc;
-   text('name',pc<100?file.name+' · '+pc+'%':'正在计算文件摘要…');
+   text('name',pc<100?file.name+' · '+pc+'%':'正在核对上传内容…');
   }};
  }
  x.onloadend=()=>{
   busy=false; $('upload').hidden=true;
-  if(x.status===200){try{show(JSON.parse(x.responseText));return}catch(e){}}
+  if(x.status===200){
+   try{
+    const d=JSON.parse(x.responseText);
+    if(file && (d.size!==file.size||d.sha256!==expected)) throw Error();
+    $('checksum').open=false; show(d); return;
+   }catch(e){
+    notify('未能核对上传结果，请刷新页面后重试。'); show(null); poll(); return;
+   }
+  }
   notify(x.responseText||'传输中断，请确认连接后重试。'); show(null); poll();
  };
- x.send(file||null);
+ x.send(body);
 }
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)send(f)};
 $('clear').onclick=()=>send(null);

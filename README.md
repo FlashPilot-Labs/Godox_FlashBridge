@@ -1,6 +1,6 @@
-# FlashBridge 0.1
+# FlashBridge 0.2
 
-面向 YD-ESP32-S3 N16R8 的离线设备检测版。手机连接板载热点后，可以查看 USB 插拔、查询 G3 设备标识、上传本地 BIN 并核对摘要。支持一个直连设备和一部手机。网页和文件使用版本号 0.1，ESP-IDF 应用描述符的构建号为 1。当前版本没有擦除、写入、重启神牛设备的指令，也不会更新 ESP32 自身。
+面向 YD-ESP32-S3 N16R8 的离线设备检测版。手机连接板载热点后，可以查看 USB 插拔、查询 G3 设备标识、上传本地 BIN 并核对摘要。支持一个直连设备和一部手机。网页和文件使用版本号 0.2，ESP-IDF 应用描述符的构建号为 1。当前版本没有擦除、写入、重启神牛设备的指令，也不会更新 ESP32 自身。
 
 [安装和实机测试](docs/quickstart.md) · [G3 通信与供电调查](docs/research.md)
 
@@ -29,6 +29,8 @@ python tools/package.py
 New-Item -ItemType Directory -Force .local
 gcc -std=c11 -Wall -Wextra -Werror -Ifirmware/src tests/test_model.c firmware/src/model.c -o .local/test_model.exe
 .\.local\test_model.exe
+node tests/test_upload.js
+python -B tests/test_preview.py
 python tests/preview.py
 ```
 
@@ -40,7 +42,7 @@ python tests/preview.py
 
 Core 0 运行热点和 HTTP 服务，Core 1 运行 USB Host 守护任务与事件处理。长度为 1 的队列保留最新设备快照。USB 任务不读文件缓存，HTTP 不直接访问 USB。核心仍共享内存和系统资源。
 
-上传采用原始二进制请求，最大 4 MiB，使用独立的 PSRAM 缓存。新上传覆盖前先使旧记录失效。若上传中断、读取超时或摘要计算失败，页面不会把部分数据列为完整文件。缓存分配失败时保留设备检测功能。HTTP 请求串行处理，上传期间网页的设备状态在上传结束后同步。
+上传采用原始二进制请求，最大 4 MiB，使用独立的 PSRAM 缓存。手机读取一次所选文件，用同一份数据计算 SHA-256 并上传。板端重新计算 PSRAM 中的数据摘要，与本次请求的校验值比对。无需维护版本清单。文件名只用于显示，不能证明型号或来源。新上传覆盖前先使旧记录失效。若上传中断、读取超时或摘要计算失败，页面不会把部分数据列为完整文件。缓存分配失败时保留设备检测功能。HTTP 请求串行处理，上传期间网页的设备状态在上传结束后同步。
 
 ## 实机验证范围
 

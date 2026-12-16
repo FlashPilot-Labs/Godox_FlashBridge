@@ -79,27 +79,26 @@ static bool verify_fixture(const uint8_t *data, size_t n, const uint8_t *ref)
 
 static void test_images(void)
 {
-    const char *hexes[] = {
-        "3cd40ef3f91369d3147c538cf6745f9308d82e14ad94c9bad9c8f129e0753e4d",
-        "e9d254a597f5924482bfbbda071dbb6a620eb3c07bc6b18d283c4b0cc7b90650"
-    };
+    uint8_t hash[32];
+    char expected[65] = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
     image_t info;
-    for (int i=0; i<2; i++) {
-        uint8_t hash[32];
-        for (unsigned j=0;j<32;j++) {
-            unsigned v;
-            CHECK(sscanf(hexes[i]+j*2,"%2x",&v)==1);
-            hash[j] = (uint8_t)v;
-        }
-        fb_image_info(&info,1012268,hash);
-        CHECK(!strcmp(info.sha256,hexes[i]));
-        CHECK(strstr(info.known,i ? "0.38" : "V1.25")!=NULL);
-        fb_image_info(&info,1012269,hash);
-        CHECK(!info.known[0]);
-        hash[0] ^= 1;
-        fb_image_info(&info,1012268,hash);
-        CHECK(!info.known[0]);
+    for (int i = 0; i < 32; ++i) hash[i] = (uint8_t)i;
+    CHECK(!fb_valid_sha256(NULL));
+    CHECK(!fb_valid_sha256("abcd"));
+    CHECK(!fb_valid_sha256("zz0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+    CHECK(!fb_accept_image(&info,0,hash,expected));
+    CHECK(!fb_accept_image(&info,FB_CAPACITY+1,hash,expected));
+    for (size_t n = 1; n <= FB_CAPACITY; n *= 2) {
+        CHECK(fb_accept_image(&info,n,hash,expected));
+        CHECK(info.size == n && !strcmp(info.sha256,expected));
     }
+    for (int i = 0; i < 32; ++i) {
+        hash[i] ^= 1;
+        CHECK(!fb_accept_image(&info,8193,hash,expected));
+        CHECK(!info.size && !info.filename[0] && !info.sha256[0]);
+        hash[i] ^= 1;
+    }
+    CHECK(fb_accept_image(&info,1234567,hash,expected));
     uint8_t pkg[] = {'a','b','c',0x90,0x01,0x50,0x98,0x3c,0xd2,0x4f,0xb0,
                      0xd6,0x96,0x3f,0x7d,0x28,0xe1,0x7f,0x72,'X','3','S',3,0,
                      0xaa,0x55,0x66,0x99,0x77,0x88,0x22,0x33};

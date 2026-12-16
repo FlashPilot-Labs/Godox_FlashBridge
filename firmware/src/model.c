@@ -96,17 +96,22 @@ void fb_check_footer(image_t *info, const uint8_t *data, md5_check_t verify)
     fb_printable(info->label, sizeof(info->label), data + body + 16, len, 1);
 }
 
-void fb_image_info(image_t *info, size_t size, const uint8_t digest[32])
+bool fb_valid_sha256(const char *value)
 {
+    return value && strlen(value) == 64 && strspn(value, "0123456789abcdef") == 64;
+}
+
+bool fb_accept_image(image_t *info, size_t size, const uint8_t digest[32], const char *expected)
+{
+    // A digest describes this upload only. No device or version lookup.
     static const char hex[] = "0123456789abcdef";
-    *info = (image_t){ .size = size, .known = "" };
+    *info = (image_t){0};
+    if (!size || size > FB_CAPACITY || !fb_valid_sha256(expected)) return false;
     for (size_t i = 0; i < 32; i++) {
-        info->sha256[2*i] = hex[digest[i] >> 4];
-        info->sha256[2*i + 1] = hex[digest[i] & 15];
+        if (expected[2*i] != hex[digest[i] >> 4] ||
+            expected[2*i + 1] != hex[digest[i] & 15]) return false;
     }
-    if (size != 1012268) return;
-    if (!strcmp(info->sha256, "3cd40ef3f91369d3147c538cf6745f9308d82e14ad94c9bad9c8f129e0753e4d"))
-        info->known = "Godox X3-S V1.25";
-    if (!strcmp(info->sha256, "e9d254a597f5924482bfbbda071dbb6a620eb3c07bc6b18d283c4b0cc7b90650"))
-        info->known = "FlashPilot X3-S 0.38";
+    memcpy(info->sha256, expected, 65);
+    info->size = size;
+    return true;
 }

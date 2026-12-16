@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
@@ -26,17 +27,17 @@ static esp_err_t status(httpd_req_t *req)
 {
     device_t d = { .state = "starting" };
     xQueuePeek(snapshots, &d, 0);
-    char json[960];
+    char json[1152];
     int n = snprintf(json, sizeof(json),
         "{\"version\":\"" FB_VERSION "\",\"state\":\"%s\",\"vid\":%u,\"pid\":%u,"
         "\"revision\":%u,\"in\":%u,\"out\":%u,\"product\":\"%s\",\"identity\":\"%s\","
         "\"connections\":%u,\"attempts\":%u,\"reports\":%u,\"psram\":%u,"
-        "\"capacity\":%u,\"size\":%u,\"sha256\":\"%s\",\"known\":\"%s\","
+        "\"capacity\":%u,\"size\":%u,\"sha256\":\"%s\",\"filename\":\"%s\","
         "\"footer\":\"%s\",\"tag\":\"%s\"}",
         d.state, d.vid, d.pid, d.revision, d.hid.in, d.hid.out, d.product, d.identity,
         d.connections, d.attempts, d.reports,
         (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM), cache ? FB_CAPACITY : 0u,
-        (unsigned)current.size, current.sha256, current.known ? current.known : "",
+        (unsigned)current.size, current.sha256, current.filename,
         current.footer ? current.footer : "", current.label);
     if (n < 0 || (size_t)n >= sizeof(json)) return httpd_resp_send_500(req);
     httpd_resp_set_type(req, "application/json");
@@ -88,6 +89,14 @@ static esp_err_t upload(httpd_req_t *req)
     if (size == 0 || size > FB_CAPACITY)
         return reject(req, "413 Payload Too Large", "文件为空或超出 4 MiB");
 
+    char expected[65];
+    if (httpd_req_get_hdr_value_str(req, "X-File-SHA256", expected, sizeof(expected)) != ESP_OK ||
+        !fb_valid_sha256(expected))
+        return reject(req, "400 Bad Request", "缺少文件校验信息，请刷新网页后重试");
+    char filename[FB_NAME_MAX + 1];
+    if (httpd_req_get_hdr_value_str(req, "X-File-Name", filename, sizeof(filename)) != ESP_OK)
+        filename[0] = 0;
+
     // Invalidate before overwriting. Neither a timeout nor an incomplete hash
     // can make a mixture of bytes from two requests appear as a valid image.
     current = (image_t){0};
@@ -105,9 +114,12 @@ static esp_err_t upload(httpd_req_t *req)
     size_t written = 0;
     if (psa_hash_compute(PSA_ALG_SHA_256, cache, size, hash, sizeof(hash), &written)
         != PSA_SUCCESS || written != sizeof(hash))
-        return reject(req, "500 Internal Server Error", "文件摘要计算失败");
-    fb_image_info(&current, size, hash);
+        return reject(req, "500 Internal Server Error", "无法核对文件，请重新上传");
+    if (!fb_accept_image(&current, size, hash, expected))
+        return reject(req, "422 Unprocessable Content", "上传内容与手机文件不一致，已丢弃，请重新上传");
+    fb_printable(current.filename, sizeof(current.filename), (const uint8_t *)filename, strlen(filename), 1);
     fb_check_footer(&current, cache, check_md5);
+    ESP_LOGI("bridge", "Upload verified: %u bytes", (unsigned)size);
     return status(req);
 }
 
