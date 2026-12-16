@@ -1,0 +1,46 @@
+"""Verify the ESP32-S3 build and export an offline, merged first-install image."""
+import hashlib
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+
+root = Path(__file__).absolute().parent.parent
+build = root/"firmware"/".pio"/"build"/"n16r8"
+release = root/"release"
+version = re.search(r'#define FB_VERSION "([0-9.]+)"', (root/"firmware"/"src"/"model.h").read_text()).group(1)
+name = f"FlashBridge_ESP32-S3_N16R8_{version}.bin"
+files = [(0,build/"bootloader.bin"), (0x8000,build/"partitions.bin"), (0x10000,build/"firmware.bin")]
+boot, table, app = [f.read_bytes() for _,f in files]
+for image in (boot, app):
+    if (image[0] != 0xe9 or image[12:14] != b'\x09\x00' or image[3] >> 4 != 4 or
+            image[23] != 1 or hashlib.sha256(image[:-32]).digest() != image[-32:]):
+        raise SystemExit("Unexpected chip, flash size, or ESP image digest")
+if (len(boot) > 0x8000 or len(table) > 0x1000 or table[96:98] != b'\xeb\xeb' or
+        table[112:128] != hashlib.md5(table[:96]).digest() or
+        struct.unpack_from("<HBBII",table,64) != (0x50aa,0,0,0x10000,0x400000) or
+        len(app) > 0x400000):
+    raise SystemExit("Unexpected layout or overlapping partitions")
+if (root/"web"/"index.html").read_bytes() + b'\0' not in app:
+    raise SystemExit("Embedded page does not match web/index.html")
+for entry in (root/"firmware"/"src").glob('*.[ch]'):
+    if entry.stat().st_mtime > files[2][1].stat().st_mtime:
+        raise SystemExit("Rebuild before packaging the changed source")
+release.mkdir(exist_ok=True)
+out = release/name
+args = [sys.executable,"-m","esptool","--chip","esp32s3","merge-bin","-o",str(out)]
+for offset, file in files:
+    args.extend([hex(offset),str(file)])
+subprocess.run(args,check=True)
+data = out.read_bytes()
+if len(data) != 0x10000 + len(app) or any(data[pos:pos+len(b)] != b for (pos,_),b in zip(files,(boot,table,app))):
+    raise SystemExit("Merged image did not verify")
+for path in (str(Path.home()),str(root),str(root.resolve())):
+    if any(path.replace("\\",sep).encode("utf8") in data for sep in ("\\","/")):
+        raise SystemExit("Local path in release image")
+digest = hashlib.sha256(data).hexdigest()
+(release/(name+".sha256")).write_text(f"{digest}  {name}\n", encoding="ascii")
+(release/"README.md").write_bytes((root/"docs"/"quickstart.md").read_bytes())
+print(f"{name}  {len(data)} bytes  {digest}")
+print(f"Remaining app partition: {0x400000 - len(app)} bytes")

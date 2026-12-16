@@ -1,0 +1,12 @@
+firmware/.pio/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+firmware/.vscode/
+.local/
+release/
+__pycache__/
+*.pyc
+.playwright-cli/
+output/playwright/

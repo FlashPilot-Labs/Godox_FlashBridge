@@ -1,0 +1,112 @@
+#include "model.h"
+#include <string.h>
+
+// Never combine endpoints from different interfaces. Require a single non-boot
+// HID interface with a 64-byte interrupt endpoint in each direction.
+bool g3_find_interface(const uint8_t *config, size_t bytes, hid_pair_t *pair)
+{
+    if (!config || bytes < 9 || config[0] < 9 || config[1] != 2 ||
+        (size_t)(config[2] | (config[3] << 8)) != bytes || config[4] != 1) return false;
+    hid_pair_t found = {0};
+    bool match = false;
+    for (size_t pos = 0; pos < bytes; ) {
+        const uint8_t *d = config + pos;
+        if (bytes - pos < 2 || d[0] < 2 || d[0] > bytes - pos) return false;
+        if (d[1] == 4) {
+            if (d[0] < 9 || match || d[3] || d[4] != 2 || d[5] != 3 || d[6] || d[7]) return false;
+            found.number = d[2];
+            match = true;
+        } else if (d[1] == 5) {
+            if (d[0] < 7 || !match || !(d[2] & 15) || (d[2] & 0x70) ||
+                (d[3] & 3) != 3 || d[4] != G3_PACKET || d[5] || !d[6]) return false;
+            uint8_t *slot = d[2] & 0x80 ? &found.in : &found.out;
+            if (*slot) return false;
+            *slot = d[2];
+        }
+        pos += d[0];
+    }
+    if (!found.in || !found.out) return false;
+    *pair = found;
+    return true;
+}
+
+// ASCII safe for JSON. Replace unsupported characters, never use device data as HTML.
+void fb_printable(char *dst, size_t capacity, const uint8_t *src, size_t len, size_t stride)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < len && n + 1 < capacity; i++) {
+        unsigned c = src[i * stride];
+        if (stride == 2) c |= (unsigned)src[i * stride + 1] << 8;
+        if (!c) break;
+        dst[n++] = c >= 32 && c <= 126 && c != '"' && c != '\\' ? (char)c : '?';
+    }
+    while (n && dst[n - 1] == ' ') n--;
+    dst[n] = 0;
+}
+
+static uint32_t report_sum(const uint8_t *p)
+{
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < 60; i++) sum += p[i];
+    return sum;
+}
+
+void g3_query(uint8_t packet[G3_PACKET])
+{
+    // Windows HIDAPI prepends a zero report-ID placeholder. It is not payload.
+    memset(packet, 0, G3_PACKET);
+    packet[0] = 0xaa;
+    packet[1] = 0x55;
+    packet[2] = 0xa0;
+    uint32_t sum = report_sum(packet);
+    for (unsigned i = 0; i < 4; i++) packet[63 - i] = (uint8_t)(sum >> (8 * i));
+}
+
+bool g3_identity(const uint8_t *p, size_t length, char identity[G3_MODEL + 1])
+{
+    identity[0] = 0;
+    if (length != G3_PACKET || p[0] != 0xaa || p[1] != 0x55 || p[2] != 0xa1) return false;
+    uint32_t sum = report_sum(p);
+    for (unsigned i = 0; i < 4; i++) {
+        if (p[63 - i] != (uint8_t)(sum >> (8 * i))) return false;
+    }
+    for (unsigned i = 3; i < 3 + G3_MODEL && p[i]; i++) {
+        if (p[i] < 32 || p[i] > 126 || p[i] == '"' || p[i] == '\\') return false;
+    }
+    fb_printable(identity, G3_MODEL + 1, p + 3, G3_MODEL, 1);
+    return identity[0] != 0;
+}
+
+// Optional G3 suffix: body | 16-byte MD5 | model text | LE16 length | marker.
+// Only the body is covered. Never treat the label as proof of the device model.
+void fb_check_footer(image_t *info, const uint8_t *data, md5_check_t verify)
+{
+    const uint8_t marker[] = {0xaa,0x55,0x66,0x99,0x77,0x88,0x22,0x33};
+    const size_t n = info->size;
+    info->footer = "";
+    info->label[0] = 0;
+    if (n < 8 || memcmp(data + n - 8, marker, 8)) return;
+    info->footer = "invalid";
+    if (n <= 26) return;
+    const size_t len = data[n - 10] | ((size_t)data[n - 9] << 8);
+    if (len >= n - 26 || len == 0) return;
+    size_t body = n - len - 26;
+    if (!verify(data, body, data + body)) return;
+    info->footer = "md5";
+    fb_printable(info->label, sizeof(info->label), data + body + 16, len, 1);
+}
+
+void fb_image_info(image_t *info, size_t size, const uint8_t digest[32])
+{
+    static const char hex[] = "0123456789abcdef";
+    *info = (image_t){ .size = size, .known = "" };
+    for (size_t i = 0; i < 32; i++) {
+        info->sha256[2*i] = hex[digest[i] >> 4];
+        info->sha256[2*i + 1] = hex[digest[i] & 15];
+    }
+    if (size != 1012268) return;
+    if (!strcmp(info->sha256, "3cd40ef3f91369d3147c538cf6745f9308d82e14ad94c9bad9c8f129e0753e4d"))
+        info->known = "Godox X3-S V1.25";
+    if (!strcmp(info->sha256, "e9d254a597f5924482bfbbda071dbb6a620eb3c07bc6b18d283c4b0cc7b90650"))
+        info->known = "FlashPilot X3-S 0.38";
+}

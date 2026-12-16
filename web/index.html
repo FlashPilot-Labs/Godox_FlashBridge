@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:,">
+<title>FlashBridge</title>
+<style>
+:root{color-scheme:dark;--muted:#a1a1aa;--line:#27272a;--green:#34d399;--amber:#fbbf24;--red:#fb7185}
+*{box-sizing:border-box}body{background:#000;color:#f4f4f5;margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:512px;padding:26px 16px 32px;margin:auto}header,nav,.line,.cluster,button,.choose{display:flex;align-items:center}
+header,.line{justify-content:space-between;gap:12px}.cluster{gap:10px}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.65px;font-weight:650}h2{font-size:15px;font-weight:600}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#network{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--dot,var(--amber));box-shadow:0 0 0 3px color-mix(in srgb,var(--dot,var(--amber)) 15%,transparent)}
+nav{border:1px solid var(--line);border-radius:10px;background:#101011;padding:4px;margin:22px 0 18px}button,.choose{color:inherit;justify-content:center;background:none;font:inherit;font-weight:550;border:0;cursor:pointer;border-radius:7px;min-height:42px;gap:9px;-webkit-tap-highlight-color:transparent}
+nav button{flex:1;color:var(--muted);min-height:36px;font-size:13px}nav [aria-pressed=true]{background:#28282b;color:white;box-shadow:0 1px 3px #0005}
+.card{background:#0c0c0d;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:16px}
+.pad{padding:18px}.line{padding:13px 18px;border-top:1px solid var(--line);font-size:13px}.line:first-child{border:none}
+.label,.hint,footer{color:var(--muted);font-size:13px}.line b{font-family:ui-monospace,monospace;font-weight:500;text-align:right;max-width:65%;overflow-wrap:anywhere}
+#indicator{background:#161617;width:46px;height:46px;border:1px solid #303034;border-radius:12px;display:grid;place-items:center;flex:none}
+#device{font-size:17px;overflow-wrap:anywhere}.device-row{align-items:flex-start;gap:14px}.device-row>div{min-width:0}.hint{margin-top:5px}
+.tag{font-size:12px;white-space:nowrap;color:var(--muted)}.choose{position:relative;color:#101011;background:#f4f4f5;width:100%;margin-top:16px;min-height:46px;font-weight:650}
+#file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.choose:focus-within{outline:2px solid var(--green);outline-offset:4px}.choose:has(:disabled){opacity:.45}
+#clear{min-height:34px;font-size:13px;color:#fda4af;padding:0}button:active,.choose:active{opacity:.75}
+#result{padding:16px 18px;border-top:1px solid var(--line)}#hash{display:block;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,monospace;margin:6px 0;color:#cdced4}
+#name,#notice,#classification{overflow-wrap:anywhere}#notice{color:var(--red);margin-top:12px;font-size:13px}
+progress{accent-color:var(--green);width:100%;height:6px;display:block;margin:12px 0}
+.help{display:flex;gap:9px;font-size:13px;color:var(--muted);padding:0 4px}.help svg{margin-top:2px}
+details{font-size:13px;color:var(--muted)}summary{cursor:pointer;color:#e4e4e7}details p{margin-top:12px}
+footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-spacing:.2px}
+[hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
+@media(max-width:350px){main{padding:20px 12px}.pad,.line{padding:14px}#indicator{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="cluster"><svg viewBox="0 0 30 30" width="28" height="28" aria-hidden="true"><path d="M3 12V7a4 4 0 0 1 4-4h6m4 24h6a4 4 0 0 0 4-4v-5" stroke-width="2.2"/><path d="M17.5 4 8 16h6l-1.5 10L22 13h-6z" fill="currentColor"/></svg><h1>FlashBridge</h1></div>
+  <div id="network" role="status"><i></i><span id="net">连接中</span></div>
+</header>
+<nav aria-label="功能"><button aria-pressed="true" id="homeTab">设备与固件</button><button aria-pressed="false" id="infoTab">连接详情</button></nav>
+<section id="home">
+  <div class="card">
+    <div class="cluster pad device-row">
+      <div id="indicator"><svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8V3h6v5M6 8h12v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4zM12 17v5M10 12h4"/></svg></div>
+      <div aria-live="polite"><h2 id="device">正在连接 FlashBridge</h2><p id="reason" class="hint">请保持手机连接到设备热点。</p></div>
+    </div>
+    <div class="line"><span class="label">USB 设备</span><b id="id">—</b></div>
+  </div>
+  <div class="card">
+    <div class="pad">
+      <div class="line" style="padding:0"><h2>本地固件</h2><span class="tag" id="limit">BIN</span></div>
+      <label class="choose">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" stroke-width="2"/></svg>
+        <span id="pick">选择并上传固件</span><input type="file" id="file" accept=".bin,application/octet-stream" disabled aria-label="上传 BIN 固件">
+      </label>
+      <div id="upload" hidden><progress id="bar" max="100" value="0"></progress><p class="hint" id="name"></p></div>
+      <p id="notice" role="alert" hidden></p>
+    </div>
+    <div id="result" hidden>
+      <div class="line" style="padding:0"><h2 id="known"></h2><button id="clear">清除</button></div>
+      <p class="hint" id="bytes"></p><code id="hash"></code><p class="hint" id="classification"></p>
+    </div>
+  </div>
+  <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>本版仅检测设备和核对文件。固件暂存在内存中，断电清空，不会写入神牛设备。</span></p>
+</section>
+<section id="info" hidden>
+  <div class="card">
+    <div class="pad"><h2>USB 连接</h2><p class="hint" id="detail"></p></div>
+    <div class="line"><span class="label">产品描述</span><b id="product"></b></div>
+    <div class="line"><span class="label">G3 返回信息</span><b id="identity"></b></div>
+    <div class="line"><span class="label">VID / PID</span><b id="ids"></b></div>
+    <div class="line"><span class="label">USB 设备版本</span><b id="revision"></b></div>
+    <div class="line"><span class="label">端点 IN / OUT</span><b id="eps"></b></div>
+    <div class="line"><span class="label">查询 / 回包</span><b id="counts"></b></div>
+    <div class="line"><span class="label">累计接入</span><b id="connections"></b></div>
+    <div class="line"><span class="label">PSRAM / 缓存上限</span><b id="ram"></b></div>
+  </div>
+  <details class="card pad"><summary>X3-S 连接方法</summary>
+    <p>先确认开发板原生 USB 口能安全供电。串口用于给开发板供电，神牛设备接原生 USB 口。</p>
+    <p>方法一　X3-S 关机后，按住调节旋钮插入数据线。</p>
+    <p>方法二　在神牛菜单打开「设置 → 设备信息 → 升级固件」，按机身提示进入升级模式。</p>
+    <p>若仍在等待，请检查数据线和 USB 供电。USB 设备版本不代表机身固件版本。</p>
+  </details>
+</section>
+<footer>FlashBridge <span id="version"></span>　·　Ha.</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const text=(id,value)=>$(id).textContent=value || '—';
+const hex=(n,len=4)=>Number(n).toString(16).padStart(len,'0').toUpperCase();
+const mib=n=>Math.round(n/1048576)+' MiB';
+const states={
+ starting:['正在启动 USB','请稍候。'],
+ waiting:['等待连接设备','请将神牛设备切换到升级模式，接入原生 USB 口。'],
+ query:['正在查询设备','已检测到匹配的 HID 接口，正在等待型号信息。'],
+ identified:['已收到设备信息','设备返回的型号信息已通过报文校验。'],
+ other:['已接入其他 USB 设备','设备编号与 G3 不符，未发送查询。'],
+ layout:['USB 接口不匹配','未找到预期的 HID 端点，未发送查询。'],
+ no_reply:['已检测到 USB 设备','未收到型号信息，可能是旧版升级接口。'],
+ invalid_reply:['设备返回信息异常','没有有效的型号回包，请查看连接详情。'],
+ host_error:['USB 主机启动失败','请检查开发板和启动日志。'],
+ io_error:['USB 通信异常','请检查供电和数据线，再重新连接。'],
+ open_error:['无法读取设备','请重新接入 USB 设备。'],
+ offline:['与 FlashBridge 断开','请连接 FlashBridge 热点，页面会自动重连。']
+};
+let busy=false, online=false, limit=0, serial=0;
+function tab(info){
+ $('home').hidden=info; $('info').hidden=!info;
+ $('homeTab').setAttribute('aria-pressed',String(!info));
+ $('infoTab').setAttribute('aria-pressed',String(info));
+}
+$('homeTab').onclick=()=>tab(false);
+$('infoTab').onclick=()=>tab(true);
+function buttons(){
+ $('file').disabled=busy||!online||!limit;
+ $('clear').disabled=busy||!online;
+}
+function show(d){
+ online=!!d; d=d||{state:'offline'};
+ const state=states[d.state]||states.io_error;
+ text('net',online?'热点已连接':'连接中断');
+ $('network').style.setProperty('--dot',online?'var(--green)':'var(--red)');
+ text('device',d.identity||state[0]); text('reason',state[1]); text('detail',state[0]);
+ const ids=d.vid?hex(d.vid)+' / '+hex(d.pid):'—';
+ text('ids',ids); text('id',d.product||ids);
+ for(const k of ['product','identity']) text(k,d[k]);
+ text('revision',d.vid?'0x'+hex(d.revision):'');
+ text('eps',d.in?'0x'+hex(d.in,2)+' / 0x'+hex(d.out,2):'');
+ text('counts',online?d.attempts+' / '+d.reports:'');
+ text('connections',online?String(d.connections):'');
+ text('ram',online?mib(d.psram)+' / '+mib(d.capacity):'');
+ $('version').textContent=online?d.version:'';
+ limit=d.capacity||0;
+ text('limit',!online?'BIN':limit?'BIN · 最大 '+mib(limit):'缓存不可用');
+ $('result').hidden=!d.size;
+ text('pick',busy?'处理中…':d.size?'更换固件':'选择并上传固件');
+ if(d.size){
+  text('known',d.known||(d.footer==='md5'?'G3 格式固件':'未收录的固件'));
+  text('bytes',d.size.toLocaleString()+' 字节 · SHA-256');
+  text('hash',d.sha256);
+  const message=d.known?'摘要与已收录样本一致。':
+    d.footer==='invalid'?'G3 文件尾部或摘要异常，请重新获取文件。':
+    d.footer==='md5'?'正文校验通过。文件标注为 '+(d.tag||'未知')+'，适用型号待确认。':
+    '已缓存，无法确认适用型号或完整性。';
+  text('classification',message);
+  $('classification').style.color=d.footer==='invalid'?'var(--red)':'';
+ }
+ buttons();
+}
+async function poll(){
+ if(busy||document.hidden) return;
+ const seq=++serial, controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),2800);
+ try{
+  const r=await fetch('/api/status',{cache:'no-store',signal:controller.signal});
+  if(!r.ok) throw Error();
+  const d=await r.json(); if(seq===serial) show(d);
+ }catch(e){if(seq===serial) show(null)}
+ finally{clearTimeout(timer)}
+}
+function notify(s){$('notice').textContent=s; $('notice').hidden=!s}
+function send(file){
+ if(busy||!online) return;
+ if(file&&(!/\.bin$/i.test(file.name)||!file.size||file.size>limit)){
+  notify('请选择非空的 .bin 文件，最大 '+mib(limit)+'。'); return;
+ }
+ busy=true; ++serial; buttons(); notify(''); $('result').hidden=true;
+ text('pick',file?'正在上传…':'正在清除…');
+ $('upload').hidden=!file; $('bar').value=0;
+ const x=new XMLHttpRequest();
+ x.open('POST',file?'/api/image':'/api/clear'); x.timeout=97000;
+ x.setRequestHeader('X-FlashBridge','1');
+ if(file){
+  x.setRequestHeader('Content-Type','application/octet-stream'); text('name',file.name);
+  x.upload.onprogress=e=>{if(e.lengthComputable){
+   const pc=Math.floor(100*e.loaded/e.total); $('bar').value=pc;
+   text('name',pc<100?file.name+' · '+pc+'%':'正在计算文件摘要…');
+  }};
+ }
+ x.onloadend=()=>{
+  busy=false; $('upload').hidden=true;
+  if(x.status===200){try{show(JSON.parse(x.responseText));return}catch(e){}}
+  notify(x.responseText||'传输中断，请确认连接后重试。'); show(null); poll();
+ };
+ x.send(file||null);
+}
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)send(f)};
+$('clear').onclick=()=>send(null);
+document.addEventListener('visibilitychange',poll);
+async function refresh(){await poll();setTimeout(refresh,1000)}
+refresh();
+</script>
+</body>
+</html>
