@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "slots.h"
 #include <stdio.h>
 #include <string.h>
 #include "esp_heap_caps.h"
@@ -18,7 +19,13 @@ static uint8_t *cache;
 static image_t current;
 static char token[17];
 static httpd_handle_t bridge_server;
-static char wifi_rev[9];
+static char wifi_rev[9], slot_rev[9];
+static fb_library_t library;
+
+static void new_slot_revision(void)
+{
+    snprintf(slot_rev, sizeof(slot_rev), "%08x", (unsigned)esp_random());
+}
 
 static void new_revision(void)
 {
@@ -49,7 +56,8 @@ static esp_err_t status(httpd_req_t *req)
     bool same = current.size && !strcmp(p.token, token);
     char ssid[FB_SSID_MAX * 2 + 1];
     fb_ap_json_name(fb_ap_current(), ssid);
-    char json[1536];
+    // Only the HTTP task formats a response. Keep the directory off its stack.
+    static char json[1536 + FB_SLOT_COUNT * 320];
     int n = snprintf(json, sizeof(json),
         "{\"version\":\"" FB_VERSION "\",\"state\":\"%s\",\"vid\":%u,\"pid\":%u,"
         "\"revision\":%u,\"in\":%u,\"out\":%u,\"product\":\"%s\",\"identity\":\"%s\","
@@ -57,7 +65,8 @@ static esp_err_t status(httpd_req_t *req)
         "\"capacity\":%u,\"size\":%u,\"sha256\":\"%s\",\"filename\":\"%s\","
         "\"footer\":\"%s\",\"tag\":\"%s\",\"token\":\"%s\",\"blocked\":\"%s\","
         "\"phase\":\"%s\",\"active\":%s,\"confirmed\":%u,\"total\":%u,\"error\":\"%s\","
-        "\"ssid\":\"%s\",\"wifiRev\":\"%s\"}",
+        "\"ssid\":\"%s\",\"wifiRev\":\"%s\",\"slotRev\":\"%s\","
+        "\"space\":%u,\"pool\":%u,\"slots\":[",
         d.state, d.vid, d.pid, d.revision, d.hid.in, d.hid.out, d.product, d.identity,
         d.connections, d.attempts, d.reports,
         (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM), cache ? FB_CAPACITY : 0u,
@@ -65,8 +74,22 @@ static esp_err_t status(httpd_req_t *req)
         current.footer ? current.footer : "", current.label, current.size ? token : "", blocker(&d,&p),
         same ? p.phase : "idle", p.active ? "true" : "false", same ? p.confirmed : 0u,
         same ? p.total : (unsigned)((current.body_size + G3_BLOCK - 1) / G3_BLOCK),
-        same ? errors[p.error] : "", ssid, wifi_rev);
+        same ? errors[p.error] : "", ssid, wifi_rev, slot_rev,
+        (unsigned)fb_free_bytes(&library), library.disk ? FB_POOL_BLOCKS * FB_EXTENT : 0u);
     if (n < 0 || (size_t)n >= sizeof(json)) return httpd_resp_send_500(req);
+    for (unsigned i = 0; library.disk && i < FB_SLOT_COUNT; ++i) {
+        const fb_entry_t *e = &library.dir.entry[i];
+        const char *comma = i ? "," : "";
+        int len = e->size ? snprintf(json + n, sizeof(json) - n,
+            "%s{\"size\":%u,\"filename\":\"%s\",\"sha256\":\"%s\"}",
+            comma, (unsigned)e->size, e->filename, e->sha256) :
+            snprintf(json + n, sizeof(json) - n, "%snull", comma);
+        if (len < 0 || (size_t)len >= sizeof(json) - n) return httpd_resp_send_500(req);
+        n += len;
+    }
+    if ((size_t)n + 3 > sizeof(json)) return httpd_resp_send_500(req);
+    memcpy(json + n, "]}", 3);
+    n += 2;
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, json, n);
@@ -108,7 +131,9 @@ void fb_http_reset_wifi(void)
 
 static esp_err_t wifi_settings(httpd_req_t *req)
 {
-    if (!local_action(req) || req->content_len < 2 || req->content_len > FB_WIFI_MAX)
+    bool reset = !strcmp(req->uri, "/api/wifi/reset");
+    if (!local_action(req) || (reset ? req->content_len != 0 :
+        (req->content_len < 2 || req->content_len > FB_WIFI_MAX)))
         return reject(req, "400 Bad Request", "热点设置格式无效");
     if (fb_progress().active) return reject(req, "409 Conflict", "升级期间不能修改热点");
     char revision[sizeof(wifi_rev)];
@@ -122,7 +147,8 @@ static esp_err_t wifi_settings(httpd_req_t *req)
         n += (size_t)count;
     }
     fb_ap_t next;
-    if (!fb_ap_parse(&next, fb_ap_current(), body, n))
+    if (reset) next = *fb_ap_defaults();
+    else if (!fb_ap_parse(&next, fb_ap_current(), body, n))
         return reject(req, "400 Bad Request", "请检查热点名称和密码格式");
     if (fb_ap_store(&next) != ESP_OK)
         return reject(req, "500 Internal Server Error", "保存失败，热点未切换");
@@ -152,6 +178,59 @@ static bool check_md5(const uint8_t *data, size_t size, const uint8_t *reference
     size_t n = 0;
     return psa_hash_compute(PSA_ALG_MD5, data, size, hash, sizeof(hash), &n) == PSA_SUCCESS
         && n == sizeof(hash) && !memcmp(hash, reference, sizeof(hash));
+}
+
+static void publish_image(void)
+{
+    fb_check_footer(&current, cache, check_md5);
+    snprintf(token, sizeof(token), "%08x%08x", (unsigned)esp_random(), (unsigned)esp_random());
+}
+
+// Bind the slot, directory revision and selected file to the user's action.
+// A stale page must never overwrite another file or restore an old approval.
+static esp_err_t slot_action(httpd_req_t *req)
+{
+    char supplied[48], expected[48];
+    if (!local_action(req) || req->content_len ||
+        httpd_req_get_hdr_value_str(req, "X-Slot-Action", supplied, sizeof(supplied)) != ESP_OK)
+        return reject(req, "400 Bad Request", "槽位请求无效");
+    if (fb_progress().active) return reject(req, "409 Conflict", "升级期间不能操作槽位");
+    if (!library.disk) return reject(req, "503 Service Unavailable", "固件库不可用，请检查分区或重新启动");
+    if (!cache) return reject(req, "503 Service Unavailable", "PSRAM 缓存不可用");
+    for (unsigned i = 0; i < FB_SLOT_COUNT; ++i) {
+        const fb_entry_t *e = &library.dir.entry[i];
+        snprintf(expected, sizeof(expected), "save/%u/%s/%s", i + 1, slot_rev, token);
+        if (current.size && !strcmp(supplied, expected)) {
+            if (!current.body_size) return reject(req, "422 Unprocessable Content", "固件尾部校验失败");
+            fb_save_result_t result = fb_save(&library, i, &current, cache);
+            if (result == FB_FULL)
+                return reject(req, "409 Conflict", "空间不足。覆盖也需要足够空闲空间，请先删除不需要的固件");
+            if (result == FB_BAD_IMAGE) {
+                current = (image_t){0};
+                return reject(req, "422 Unprocessable Content", "缓存校验失败，请重新上传");
+            }
+            if (result != FB_SAVED)
+                return reject(req, "500 Internal Server Error", "保存未确认，请重启后核对槽位");
+            new_slot_revision();
+            return status(req);
+        }
+        if (!e->size) continue;
+        snprintf(expected, sizeof(expected), "load/%u/%s/%s", i + 1, slot_rev, current.size ? token : "-");
+        if (!strcmp(supplied, expected)) {
+            if (!fb_load(&library, i, &current, cache))
+                return reject(req, "422 Unprocessable Content", "读取或校验失败，缓存已清空，请重新上传");
+            publish_image();
+            return status(req);
+        }
+        snprintf(expected, sizeof(expected), "delete/%u/%s", i + 1, slot_rev);
+        if (!strcmp(supplied, expected)) {
+            if (!fb_remove(&library, i))
+                return reject(req, "500 Internal Server Error", "删除未确认，请重启后核对槽位");
+            new_slot_revision();
+            return status(req);
+        }
+    }
+    return reject(req, "409 Conflict", "槽位或当前固件已变化，请刷新后再试");
 }
 
 static esp_err_t upload(httpd_req_t *req)
@@ -196,8 +275,7 @@ static esp_err_t upload(httpd_req_t *req)
     if (!fb_accept_image(&current, size, hash, expected))
         return reject(req, "422 Unprocessable Content", "上传内容与手机文件不一致，已丢弃，请重新上传");
     fb_printable(current.filename, sizeof(current.filename), (const uint8_t *)filename, strlen(filename), 1);
-    fb_check_footer(&current, cache, check_md5);
-    snprintf(token, sizeof(token), "%08x%08x", (unsigned)esp_random(), (unsigned)esp_random());
+    publish_image();
     ESP_LOGI("bridge", "Upload verified: %u bytes", (unsigned)size);
     return status(req);
 }
@@ -237,6 +315,10 @@ esp_err_t fb_http_start(QueueHandle_t state)
     new_revision();
     if (psa_crypto_init() == PSA_SUCCESS)
         cache = heap_caps_malloc(FB_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    new_slot_revision();
+    if (cache && fb_storage_init(&library))
+        ESP_LOGI("bridge", "Firmware library: %u slots, %u free bytes", FB_SLOT_COUNT, (unsigned)fb_free_bytes(&library));
+    else ESP_LOGW("bridge", "Firmware library unavailable");
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.core_id = 0;
     config.stack_size = 10240;
@@ -250,6 +332,8 @@ esp_err_t fb_http_start(QueueHandle_t state)
         { .uri = "/api/status", .method = HTTP_GET, .handler = status },
         { .uri = "/api/image", .method = HTTP_POST, .handler = upload },
         { .uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_settings },
+        { .uri = "/api/wifi/reset", .method = HTTP_POST, .handler = wifi_settings },
+        { .uri = "/api/slots", .method = HTTP_POST, .handler = slot_action },
         { .uri = "/api/start", .method = HTTP_POST, .handler = start_job },
         { .uri = "/api/clear", .method = HTTP_POST, .handler = clear },
     };

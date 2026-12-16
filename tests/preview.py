@@ -15,6 +15,9 @@ from inspect_bin import inspect
 
 MAX_SIZE = 4 * 1024 * 1024
 cached = {}
+slots = [None] * 10
+library = dict(slotRev=secrets.token_hex(4))
+POOL = 190 * 65536
 wifi = dict(ssid="FlashBridge", wifiRev=secrets.token_hex(4))
 lock = threading.RLock()
 
@@ -51,7 +54,7 @@ class Web(BaseHTTPRequestHandler):
         state = self.fixture_state()
         if state == 'offline':
             return None
-        values = dict(version='0.4 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
+        values = dict(version='0.5 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
                       connections=0,attempts=0,reports=0,psram=8388608,capacity=MAX_SIZE,size=0,
                       filename='',sha256='',footer='',tag='',phase='idle',confirmed=0,total=0,
                       token='',active=False,error='',blocked='file')
@@ -64,6 +67,9 @@ class Web(BaseHTTPRequestHandler):
         if state == 'identified':
             values.update(identity='X3S',reports=1)
         values.update(wifi)
+        values.update(library, pool=POOL, space=POOL-sum(
+            (s['size']+65535)//65536*65536 for s in slots if s),
+            slots=[{k:s[k] for k in ('filename','size','sha256')} if s else None for s in slots])
         values.update(cached)
         started = values.pop('started', None)
         ok = values.pop('layout',False)
@@ -107,10 +113,39 @@ class Web(BaseHTTPRequestHandler):
         d = self.snapshot()
         if d is None or d['active']:
             return self.reply(b'busy', 'text/plain', 409)
-        if self.path == '/api/wifi':
+        if self.path == '/api/slots':
+            if int(self.headers.get('Content-Length',0)):
+                return self.send_error(400)
+            request = self.headers.get('X-Slot-Action')
+            for i, item in enumerate(slots):
+                key = f"{i+1}/{d['slotRev']}"
+                token = d['token'] or '-'
+                if request == f"save/{key}/{token}" and d['size']:
+                    if d['footer']=='invalid':
+                        return self.reply(b'footer', 'text/plain', 422)
+                    if d['size'] > d['space']:
+                        return self.reply(b'full', 'text/plain', 409)
+                    slots[i] = {k:v for k,v in cached.items() if k not in ('started','token')}
+                elif request == f"load/{key}/{token}" and item:
+                    cached.clear()
+                    cached.update(item, token=secrets.token_hex(8))
+                    return self.status()
+                elif request == f"delete/{key}" and item:
+                    slots[i] = None
+                else:
+                    continue
+                library.update(slotRev=secrets.token_hex(4))
+                return self.status()
+            return self.reply(b'stale', 'text/plain', 409)
+        if self.path in ('/api/wifi','/api/wifi/reset'):
             if self.headers.get('X-WiFi-Rev') != wifi['wifiRev']:
                 return self.reply(b'stale', 'text/plain', 409)
             n = int(self.headers.get('Content-Length', '0'))
+            if self.path == '/api/wifi/reset':
+                if n:
+                    return self.send_error(400)
+                wifi.update(ssid='FlashBridge',wifiRev=secrets.token_hex(4))
+                return self.reply(b'ok', 'text/plain')
             if not 2 <= n <= 96:
                 return self.send_error(400)
             body = self.rfile.read(n)

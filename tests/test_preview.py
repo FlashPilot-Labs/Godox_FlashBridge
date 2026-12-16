@@ -7,11 +7,12 @@ from unittest.mock import patch
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from urllib.parse import quote
-from preview import ThreadingHTTPServer, Web, MAX_SIZE, cached, wifi
+from preview import ThreadingHTTPServer, Web, MAX_SIZE, cached, wifi, slots, POOL
 
 class TestUpload(unittest.TestCase):
     def setUp(self):
         cached.clear()
+        slots[:] = [None]*10
         wifi.update(ssid='FlashBridge',wifiRev='12345678')
         box = ThreadingHTTPServer(('127.0.0.1',0),Web)
         threading.Thread(target=box.serve_forever,daemon=True).start()
@@ -20,9 +21,11 @@ class TestUpload(unittest.TestCase):
         self.url = 'http://127.0.0.1:%s/api/' % box.server_port
         self.send('clear',b'')
 
-    def send(self,action,data=None,sha=None,name='新固件 1.50.bin',confirm=None):
+    def send(self,action,data=None,sha=None,name='新固件 1.50.bin',confirm=None,slot=None):
         headers={'Content-Type':'application/octet-stream', 'X-FlashBridge':'1',
                  'X-File-Name':quote(name)}
+        if slot is not None:
+            headers['X-Slot-Action']=slot
         if confirm is not None:
             headers['X-Confirm']=confirm
         if sha is not None:
@@ -64,7 +67,10 @@ class TestUpload(unittest.TestCase):
         with self.assertRaises(HTTPError) as ex:
             self.wifi(b'NewName\n',wifi['wifiRev'])
         self.assertEqual(ex.exception.code,409)
-        for action in ['start','clear','image']:
+        with self.assertRaises(HTTPError) as ex:
+            self.wifi(b'',wifi['wifiRev'],reset=True)
+        self.assertEqual(ex.exception.code,409)
+        for action in ['start','clear','image','slots']:
             with self.assertRaises(HTTPError) as ex:
                 self.send(action,b'',confirm=new)
             self.assertEqual(ex.exception.code,409)
@@ -74,9 +80,9 @@ class TestUpload(unittest.TestCase):
         self.assertEqual(self.send('status')['confirmed'],3)
         self.assertEqual(self.send('status')['blocked'],'replug')
 
-    def wifi(self,body,rev):
+    def wifi(self,body,rev,reset=False):
         headers={'X-FlashBridge':'1','X-WiFi-Rev':rev}
-        with urlopen(Request(self.url+'wifi',data=body,headers=headers),timeout=5) as r:
+        with urlopen(Request(self.url+('wifi/reset' if reset else 'wifi'),data=body,headers=headers),timeout=5) as r:
             return r.read()
 
     def test_hotspot(self):
@@ -102,6 +108,54 @@ class TestUpload(unittest.TestCase):
         self.assertEqual(current['ssid'],updated['ssid'])
         self.assertNotIn('example-test-123',json.dumps(current))
         self.assertNotIn('password',current)
+
+    @patch.object(Web, 'fixture_state', return_value='no_reply')
+    def test_persistent_selection(self,_):
+        body = bytes.fromhex('c0770420 f94a0008 654b0008 fd4b0008') + bytes(1012252)
+        digest = hashlib.sha256(body).hexdigest()
+        d=self.send('image',body,digest)
+        save=f"save/10/{d['slotRev']}/{d['token']}"
+        result=self.send('slots', b'',slot=save)
+        self.assertEqual(result['space'],POOL-1048576)
+        self.assertEqual(result['slots'][9]['sha256'],digest)
+        for wrong in [save, 'save/1/'+result['slotRev']+'/wrong','delete/10/'+d['slotRev']]:
+            with self.assertRaises(HTTPError) as ex:
+                self.send('slots',b'',slot=wrong)
+            self.assertEqual(ex.exception.code,409)
+        self.wifi(b'Studio\nexample-test-123',d['wifiRev'])
+        rev=self.send('status')['wifiRev']
+        with self.assertRaises(HTTPError) as ex:
+            self.wifi(b'',d['wifiRev'],reset=True)
+        self.assertEqual(ex.exception.code,409)
+        self.wifi(b'',rev,reset=True)
+        restored=self.send('status')
+        self.assertEqual(restored['ssid'],'FlashBridge')
+        self.assertEqual(restored['sha256'],digest)
+        cached.clear()  # simulate a reboot, lose all volatile state
+        unloaded=self.send('status')
+        self.assertFalse(unloaded['size'])
+        self.assertEqual(unloaded['slots'][9]['sha256'],digest)
+        loaded=self.send('slots',b'',slot='load/10/'+unloaded['slotRev']+'/-')
+        self.assertNotEqual(loaded['token'],d['token'])
+        self.assertEqual((loaded['sha256'],loaded['blocked'],loaded['active']),(digest,'',False))
+        with self.assertRaises(HTTPError) as ex:
+            self.send('start',b'',confirm='1/'+d['token']+'/'+digest+'/manual-x3s')
+        self.assertEqual(ex.exception.code,409)
+        deleted=self.send('slots',b'',slot='delete/10/'+loaded['slotRev'])
+        self.assertEqual(deleted['space'],POOL)
+        self.assertFalse(any(deleted['slots']))
+        self.assertEqual(deleted['sha256'],digest)
+
+    def test_slot_capacity(self):
+        b=bytes(MAX_SIZE)
+        d=self.send('image',b,hashlib.sha256(b).hexdigest())
+        for i in (1,2):
+            d=self.send('slots',b'',slot=f"save/{i}/{d['slotRev']}/{d['token']}")
+        for i in (1,3):
+            with self.assertRaises(HTTPError) as ex:
+                self.send('slots',b'',slot=f"save/{i}/{d['slotRev']}/{d['token']}")
+            self.assertEqual(ex.exception.code,409)
+        self.assertEqual(d['slots'],self.send('status')['slots'])
 
     def test_arbitrary_images(self):
         for body in [b'x',b'x'*1024, b'y'*1024,b'z'*MAX_SIZE]:

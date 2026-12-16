@@ -17,8 +17,10 @@ for image in (boot, app):
     if (image[0] != 0xe9 or image[12:14] != b'\x09\x00' or image[3] >> 4 != 4 or
             image[23] != 1 or hashlib.sha256(image[:-32]).digest() != image[-32:]):
         raise SystemExit("Unexpected chip, flash size, or ESP image digest")
-if (len(boot) > 0x8000 or len(table) > 0x1000 or table[96:98] != b'\xeb\xeb' or
-        table[112:128] != hashlib.md5(table[:96]).digest() or
+if (len(boot) > 0x8000 or len(table) > 0x1000 or table[128:130] != b'\xeb\xeb' or
+        table[144:160] != hashlib.md5(table[:128]).digest() or
+        struct.unpack_from("<HBBII",table,96) != (0x50aa,1,0x40,0x410000,0xbf0000) or
+        table[108:124].rstrip(b'\0') != b'firmwares' or
         struct.unpack_from("<HBBII",table,64) != (0x50aa,0,0,0x10000,0x400000) or
         len(app) > 0x400000):
     raise SystemExit("Unexpected layout or overlapping partitions")
