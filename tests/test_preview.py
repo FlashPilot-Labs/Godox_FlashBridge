@@ -7,11 +7,12 @@ from unittest.mock import patch
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from urllib.parse import quote
-from preview import ThreadingHTTPServer, Web, MAX_SIZE, cached
+from preview import ThreadingHTTPServer, Web, MAX_SIZE, cached, wifi
 
 class TestUpload(unittest.TestCase):
     def setUp(self):
         cached.clear()
+        wifi.update(ssid='FlashBridge',wifiRev='12345678')
         box = ThreadingHTTPServer(('127.0.0.1',0),Web)
         threading.Thread(target=box.serve_forever,daemon=True).start()
         self.addCleanup(box.server_close)
@@ -60,6 +61,9 @@ class TestUpload(unittest.TestCase):
                 self.send('start',b'',confirm=key)
             self.assertEqual(ex.exception.code,409)
         self.assertTrue(self.send('start',b'',confirm=new)['active'])
+        with self.assertRaises(HTTPError) as ex:
+            self.wifi(b'NewName\n',wifi['wifiRev'])
+        self.assertEqual(ex.exception.code,409)
         for action in ['start','clear','image']:
             with self.assertRaises(HTTPError) as ex:
                 self.send(action,b'',confirm=new)
@@ -69,6 +73,35 @@ class TestUpload(unittest.TestCase):
         cached['started']-=7
         self.assertEqual(self.send('status')['confirmed'],3)
         self.assertEqual(self.send('status')['blocked'],'replug')
+
+    def wifi(self,body,rev):
+        headers={'X-FlashBridge':'1','X-WiFi-Rev':rev}
+        with urlopen(Request(self.url+'wifi',data=body,headers=headers),timeout=5) as r:
+            return r.read()
+
+    def test_hotspot(self):
+        image=b'test file'
+        d=self.send('image',image,hashlib.sha256(image).hexdigest())
+        rev=d['wifiRev']
+        for wrong in [b' \n', b'a'*33+b'\n', b'x\nshort', b'x\n'+b'a'*64,
+                      b'a\x00b\n', b'\xc0\x80\n', b'a\n12345678\n', b' x\n']:
+            with self.assertRaises(HTTPError) as ex:
+                self.wifi(wrong,rev)
+            self.assertEqual(ex.exception.code,400)
+        self.assertEqual(self.wifi('测试 "A"\\\n'.encode(),rev),b'ok')
+        updated=self.send('status')
+        self.assertEqual(updated['ssid'],'测试 "A"\\')
+        self.assertNotEqual(rev,updated['wifiRev'])
+        self.assertEqual(updated['sha256'],d['sha256'])
+        with self.assertRaises(HTTPError) as ex:
+            self.wifi(b'old\n',rev)
+        self.assertEqual(ex.exception.code,409)
+        change=(updated['ssid']+'\nexample-test-123').encode()
+        self.assertEqual(self.wifi(change,updated['wifiRev']),b'ok')
+        current=self.send('status')
+        self.assertEqual(current['ssid'],updated['ssid'])
+        self.assertNotIn('example-test-123',json.dumps(current))
+        self.assertNotIn('password',current)
 
     def test_arbitrary_images(self):
         for body in [b'x',b'x'*1024, b'y'*1024,b'z'*MAX_SIZE]:

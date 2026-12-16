@@ -33,14 +33,23 @@ progress{accent-color:var(--green);width:100%;height:6px;display:block;margin:12
 details{font-size:13px;color:var(--muted)}summary{cursor:pointer;color:#e4e4e7}details p{margin-top:12px}
 footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-spacing:.2px}
 [hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
-#start,#confirm{background:var(--green);color:#04180f;width:100%;min-height:46px;font-weight:650;margin-top:14px}
-#start:disabled{background:#28282b;color:#bbb;opacity:1}
+#start,#confirm,#saveWifi{background:var(--green);color:#04180f;width:100%;min-height:46px;font-weight:650;margin-top:14px}
+#start:disabled,#saveWifi:disabled{background:#28282b;color:#bbb;opacity:1}
 #stage{padding:15px 18px;border-top:1px solid var(--line)}#count{color:var(--green);font-variant-numeric:tabular-nums}
 #stageMsg{overflow-wrap:anywhere}#stageTitle{font-size:14px}#stage[data-error=true] #stageTitle{color:var(--red)}
 dialog{width:min(400px,calc(100% - 28px));margin:auto;padding:20px;background:#141416;color:#f4f4f5;border:1px solid #36363b;border-radius:16px}
 dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 0;overflow-wrap:anywhere}
 #target{color:var(--amber)}#reviewFile{font-weight:600}#cancel{margin-top:6px;width:100%;color:#ccc}
 .check{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer}#accept{margin:2px 0;width:19px;height:19px;flex:none;accent-color:var(--green)}
+.warning{padding:13px 15px;color:#fecaca;background:#2b1014;border:1px solid #722931;border-radius:10px;font-size:13px}
+.warning strong{display:block;color:#ff919c;font-size:15px;margin-bottom:3px}
+#safety{position:sticky;top:6px;z-index:2;margin:0 0 16px;box-shadow:0 6px 16px #0008}
+#wifi label{display:block;margin-top:17px;color:#e4e4e7;font-size:13px}
+#wifi input{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid #343439;border-radius:8px;background:#161618;font-family:inherit;font-size:16px;line-height:1.4;color:#fff}
+#wifi input:focus{outline:1px solid var(--green)}#wifi input:disabled{opacity:.55}
+#wifi .tag{float:right}#wifiMsg,#wifiLock,#currentName{overflow-wrap:anywhere}
+#wifiMsg{margin-top:12px;color:var(--green)}#wifiMsg[data-error=true]{color:var(--red)}
+#wifiLock{color:var(--amber)}#currentName{color:#fff;font-weight:500}
 @media(max-width:350px){main{padding:20px 12px}.pad,.line{padding:14px}#indicator{display:none}}
 </style>
 </head>
@@ -50,7 +59,11 @@ dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 
   <div class="cluster"><svg viewBox="0 0 30 30" width="28" height="28" aria-hidden="true"><path d="M3 12V7a4 4 0 0 1 4-4h6m4 24h6a4 4 0 0 0 4-4v-5" stroke-width="2.2"/><path d="M17.5 4 8 16h6l-1.5 10L22 13h-6z" fill="currentColor"/></svg><h1>FlashBridge</h1></div>
   <div id="network" role="status"><i></i><span id="net">连接中</span></div>
 </header>
-<nav aria-label="功能"><button aria-pressed="true" id="homeTab">设备与固件</button><button aria-pressed="false" id="infoTab">连接详情</button></nav>
+<nav aria-label="功能"><button aria-pressed="true" id="homeTab">设备与固件</button><button aria-pressed="false" id="infoTab">连接详情</button><button aria-pressed="false" id="wifiTab">热点设置</button></nav>
+<div id="safety" class="warning" role="alert" hidden>
+  <strong>升级期间不要拔任何线</strong>
+  <span id="safetyText">保持开发板供电线和设备 USB 数据线连接，不要关机或按复位键。</span>
+</div>
 <section id="home">
   <div class="card">
     <div class="cluster pad device-row">
@@ -81,7 +94,7 @@ dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 
       <button id="start" disabled>开始升级</button>
     </div>
   </div>
-  <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>实验版 · 上传只会缓存文件。确认升级后请保持供电和 USB 连接，网页断开时请重新连接查看进度。</span></p>
+  <p class="help"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>上传只会缓存文件。升级期间不要拔任何线，手机掉线后请重新连接热点查看进度。</span></p>
 </section>
 <section id="info" hidden>
   <div class="card">
@@ -102,12 +115,36 @@ dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 
     <p>若仍在等待，请检查数据线和 USB 供电。USB 设备版本不代表机身固件版本。</p>
   </details>
 </section>
+<section id="wifi" hidden>
+  <form id="wifiForm" class="card pad" autocomplete="off">
+    <h2>Wi-Fi 热点</h2>
+    <p class="hint">当前名称　<b id="currentName">—</b></p>
+    <label for="ssid"><span id="nameBytes" class="tag" aria-hidden="true"></span>热点名称</label>
+    <input id="ssid" autocapitalize="none" spellcheck="false" autocomplete="off" disabled>
+    <p class="hint">支持中文，最长 32 字节。只改密码时保留原名称。</p>
+    <label for="password">新密码</label>
+    <input type="password" id="password" placeholder="留空保留原密码" autocomplete="new-password" disabled>
+    <p class="hint">8–63 个英文字符、数字、空格或半角符号。</p>
+    <div id="repeatRow" hidden>
+      <label for="repeat">确认新密码</label>
+      <input type="password" id="repeat" autocomplete="new-password" placeholder="再输入一次新密码" disabled>
+    </div>
+    <p id="wifiMsg" role="status" hidden></p>
+    <button id="saveWifi" type="submit" disabled>保存并切换热点</button>
+    <p id="wifiLock" class="hint">保存后手机会断开，请用新设置重新连接。设置断电保留。</p>
+  </form>
+  <details class="card pad"><summary>忘记密码怎么办？</summary>
+    <p>开发板正常启动后，在没有升级任务时长按 BOOT 至少 5 秒再松开。只恢复热点名称和密码，机身固件不受影响。</p>
+    <p>请勿在上电时按住 BOOT。升级期间不要按键或拔线。</p>
+  </details>
+</section>
 <footer>FlashBridge <span id="version"></span>　·　Ha.</footer>
 </main>
 <dialog id="review" aria-labelledby="reviewTitle">
   <h2 id="reviewTitle">确认升级设备</h2>
   <p id="reviewFile"></p><p id="target"></p>
-  <p class="hint">实验功能。写入会覆盖机身固件，选错文件或断电可能导致无法开机。请备好原厂恢复文件和电脑端 G3。</p>
+  <p class="warning"><strong>升级期间不要拔任何线</strong>开发板供电线和设备 USB 数据线都要保持连接。不要关机或复位，手机掉线时也不要拔线。</p>
+  <p class="hint">写入会覆盖机身固件，选错文件或断电可能导致无法开机。请备好原厂恢复文件和电脑端 G3。</p>
   <label class="check"><input type="checkbox" id="accept"><span id="acceptText"></span></label>
   <button id="confirm" disabled>确认写入</button><button id="cancel" autofocus>取消</button>
 </dialog>
@@ -129,7 +166,7 @@ const states={
  host_error:['USB 主机启动失败','请检查开发板和启动日志。'],
  io_error:['USB 通信异常','请检查供电和数据线，再重新连接。'],
  open_error:['无法读取设备','请重新接入 USB 设备。'],
- offline:['与 FlashBridge 断开','请连接 FlashBridge 热点，页面会自动重连。']
+ offline:['与 FlashBridge 断开','请重新连接开发板热点，页面会自动重连。']
 };
 let busy=false, online=false, limit=0, serial=0, snapshot=null, pending='';
 const stages={queued:'正在准备任务',handshake:'正在等待设备应答',prepare:'正在准备写入',writing:'正在写入固件',done:'设备已应答全部数据块'};
@@ -151,12 +188,12 @@ function stage(d){
  let title=ready?'等待确认':'暂时无法升级', msg=blocks[d.blocked]||
    (d.identity?'请核对固件和机身型号。':'此连接仅支持手动确认 X3-S 应用固件。');
  if(d.active){
-  title=stages[d.phase]||'升级中';msg='保持供电，请勿拔线。进度按设备应答的块数计算。';
+  title=stages[d.phase]||'升级中';msg='请勿拔掉供电线或数据线。进度按设备应答的块数计算。';
  }else if(error){
   title=(failures[error]||'通信失败')+' · '+(stages[d.phase]||'任务已停止');
   msg='已停止，未自动重试。若设备无法开机，请用电脑端 G3 恢复原厂固件。';
  }else if(done){
-  title=stages.done; msg='检查机身是否正常启动，并核对设备信息中的版本。';
+  title=stages.done; msg='请等机身完成升级再拔线。正常启动后核对版本。';
  }
  if((error||done)&&ready)msg+=' 已重新接入，请再次核对设备。';
  $('stage').dataset.error=String(!!error);
@@ -182,7 +219,7 @@ $('accept').onchange=()=>{$('confirm').disabled=!$('accept').checked};
 $('confirm').onclick=async()=>{
  const approval=pending;
  if(busy||!online||!approval||approval!==key(snapshot)||!$('accept').checked)return;
- busy=true;++serial;$('review').close();buttons();notify('');text('start','正在提交…');
+ busy=true;++serial;$('review').close();safety(true);buttons();notify('');text('start','正在提交…');
  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),12000);
  try{
   const r=await fetch('/api/start',{method:'POST',signal:ctrl.signal,headers:{'X-FlashBridge':'1','X-Confirm':approval}});
@@ -191,18 +228,90 @@ $('confirm').onclick=async()=>{
  }catch(e){show(null);notify('确认结果暂时未知，请恢复连接查看进度，切勿拔线。')}
  finally{clearTimeout(timer);busy=false;text('start','开始升级');buttons();poll()}
 };
-function tab(info){
- $('home').hidden=info; $('info').hidden=!info;
- $('homeTab').setAttribute('aria-pressed',String(!info));
- $('infoTab').setAttribute('aria-pressed',String(info));
+function safety(active,offline=false){
+ $('safety').hidden=!active;
+ const msg=offline?'网页连接中断，设备可能仍在写入。请保持供电和 USB 连接，重连热点查看进度。':'保持开发板供电线和设备 USB 数据线连接，不要关机或按复位键。';
+ if($('safetyText').textContent!==msg)text('safetyText',msg);
 }
-$('homeTab').onclick=()=>tab(false);
-$('infoTab').onclick=()=>tab(true);
+const tabs=['home','info','wifi'];
+for(const name of tabs) $(name+'Tab').onclick=()=>{
+ for(const other of tabs){
+  $(other).hidden=other!==name;
+  $(other+'Tab').setAttribute('aria-pressed',String(other===name));
+ }
+};
+const wifiFields=['ssid','password','repeat'];
+let wifiRev='', switching='', activeName='';
+function wifiNote(s,error=false){
+ $('wifiMsg').dataset.error=String(error);
+ $('wifiMsg').textContent=s; $('wifiMsg').hidden=!s;
+}
+function syncWifi(d){
+ if(!d.wifiRev) return;
+ if(d.wifiRev!==wifiRev){
+  if(switching)wifiNote(d.ssid===switching?'已连接到更新后的热点。':'热点已变化，请重新核对名称。',d.ssid!==switching);
+  else if(wifiRev)wifiNote('热点设置已更新，请重新核对。');
+  wifiRev=d.wifiRev; activeName=d.ssid; switching='';
+  $('ssid').value=d.ssid; $('password').value=$('repeat').value='';
+  text('currentName',d.ssid);
+ }else if(switching){
+  switching='';
+  wifiNote('热点设置未生效，请检查当前连接后重试。',true);
+ }
+}
+function wifiButtons(lock){
+ const name=$('ssid').value, pass=$('password').value;
+ const len=new TextEncoder().encode(name).length;
+ text('nameBytes',len+' / 32 字节');
+ $('nameBytes').style.color=len>32?'var(--red)':'';
+ $('repeatRow').hidden=!pass;
+ const disabled=lock||!wifiRev||!!switching;
+ for(const k of wifiFields)$(k).disabled=disabled;
+ $('saveWifi').disabled=disabled||(!pass&&name===activeName);
+ text('wifiLock',snapshot?.active?'升级正在进行，热点设置已锁定。':switching?'若只改了密码，请在手机里忽略原网络后再连接。':'保存后手机会断开，请用新设置重新连接。设置断电保留。');
+}
+for(const k of wifiFields)$(k).oninput=()=>{
+ if(!$('password').value)$('repeat').value='';
+ wifiNote('');buttons();
+};
+$('wifiForm').onsubmit=async event=>{
+ event.preventDefault();
+ if(busy||!online||snapshot?.active||!wifiRev||switching||$('saveWifi').disabled)return;
+ const name=$('ssid').value, pass=$('password').value;
+ if(!name||name!==name.trim()||/[\u0000-\u001f\u007f]/.test(name)||new TextEncoder().encode(name).length>32)
+  return wifiNote('请填写 1–32 字节的名称，首尾不要留空格。',true);
+ if(pass&&!/^[\x20-\x7e]{8,63}$/.test(pass))
+  return wifiNote('请使用 8–63 个英文字符、数字、空格或半角符号。',true);
+ if(pass!==$('repeat').value)return wifiNote('两次输入的密码不一致。',true);
+ busy=true;++serial;buttons();wifiNote('正在保存…');
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+ try{
+  const r=await fetch('/api/wifi',{method:'POST',signal:ctrl.signal,
+   headers:{'X-FlashBridge':'1','X-WiFi-Rev':wifiRev,'Content-Type':'text/plain;charset=UTF-8'},
+   body:name+'\n'+pass});
+  if(!r.ok){wifiNote(await r.text()||'保存失败，请重试。',true);return}
+  switching=name;
+  wifiNote('设置已保存，请重新连接「'+name+'」。'+(pass?'请使用新密码。':'密码保持不变。'));
+ }catch(e){
+  switching=name;
+  wifiNote('连接已断开，请在手机中检查热点「'+name+'」，重新连接后核对设置。',true);
+ }finally{
+  clearTimeout(timer);
+  if(switching){
+   $('password').value=$('repeat').value='';
+   show(null);
+   text('net','请重新连接');
+   await new Promise(resolve=>setTimeout(resolve,1700));
+  }
+  busy=false;buttons();poll();
+ }
+};
 function buttons(){
  const lock=busy||!online||!!snapshot?.active;
  $('file').disabled=lock||!limit;
  $('clear').disabled=lock;
  $('start').disabled=lock||!key(snapshot);
+ wifiButtons(lock);
 }
 function show(d){
  online=!!d; d=d||{state:'offline'};
@@ -238,6 +347,8 @@ function show(d){
   $('classification').style.color=invalid?'var(--red)':'';
  }
  if(d.active||d.phase==='done')notify('');
+ safety(!!d.active||(!online&&!switching),!online);
+ syncWifi(d);
  stage(d);buttons();
 }
 async function poll(){

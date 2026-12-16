@@ -1,6 +1,6 @@
-# FlashBridge 0.3
+# FlashBridge 0.4
 
-ESP32-S3 N16R8 离线 USB 升级桥。手机连接板载热点即可检测设备、上传 BIN 并手动确认升级。版本 0.3 为实验版，已用模拟接收端验证报文和手机操作，尚待 X3-S 实机写入验证。支持一台 USB 设备和一部手机。
+ESP32-S3 N16R8 离线 USB 升级桥。手机连接板载热点即可检测设备、上传 BIN 并手动确认升级。0.4 增加持久化热点设置和全页升级警告。升级期间不要拔任何线。支持一台 USB 设备和一部手机。
 
 [安装和实机测试](docs/quickstart.md) · [G3 通信与供电调查](docs/research.md)
 
@@ -21,7 +21,7 @@ python tools/build.py
 python tools/package.py
 ```
 
-两个命令都不操作串口。烧录前确认板型和备份。网页密码为试机默认值，部署前在本地构建中修改 `FB_PASSWORD`。
+两个命令都不操作串口。烧录前确认板型和备份。初次使用请在「热点设置」修改密码。构建时可用 `FB_PASSWORD` 指定恢复默认值。
 
 ## 测试
 
@@ -31,6 +31,8 @@ gcc -std=c11 -Wall -Wextra -Werror -Ifirmware/src tests/test_model.c firmware/sr
 .\.local\test_model.exe
 gcc -std=c11 -Wall -Wextra -Werror -Ifirmware/src tests/test_upgrade.c firmware/src/model.c firmware/src/upgrade.c -o .local/test_upgrade.exe
 .\.local\test_upgrade.exe
+gcc -std=c11 -Wall -Wextra -Werror -finput-charset=utf-8 -fexec-charset=utf-8 -Ifirmware/src tests/test_hotspot.c firmware/src/hotspot.c -o .local/test_hotspot.exe
+.\.local\test_hotspot.exe
 node tests/test_upload.js
 python -B tests/test_preview.py
 python tests/preview.py
@@ -46,6 +48,12 @@ Core 0 运行热点和 HTTP 服务，Core 1 运行 USB Host 守护任务和 USB 
 
 上传采用原始二进制请求。手机和板端分别计算 SHA-256，提交前再核对缓存。所有摘要均针对当前文件。标签文件需通过正文 MD5，返回型号的设备要求标签包含其标识。未收到型号的 Godox_IAP 仅允许人工核对 X3-S 应用布局。文件结构、摘要和设备标识均无法证明固件来源安全。
 
+## 热点配置
+
+SSID 可包含中文，最多 32 个 UTF-8 字节。密码限 8–63 个可打印 ASCII 字符，留空保留原密码。配置在 NVS 的 `flashbridge` 命名空间中以单个 `ap_v1` 记录提交。启动时检查配置，无效时使用默认值。只更新应用分区会保留配置，整合镜像会覆盖 NVS。当前构建未启用 NVS 加密。
+
+网页通过 POST 请求体传递新设置，状态接口只公开热点名和配置修订号，旧页面提交会被拒绝。热点仅允许一部手机接入，接入者可更改配置。使用独立密码，在可信环境中操作。保存后只切换热点，保留缓存。开发板正常启动后长按 BOOT 5 秒可恢复热点默认值。按键和网页操作都经 HTTP 任务串行执行，USB 升级期间拒绝变更。
+
 ## 验证范围
 
-0.2 已在一台 X3-S 上读到 Godox_IAP 和预期 USB 接口，两次查询没有型号回包。0.3 已在 ESP32-S3 上验证启动、PSRAM 自检、热点和 USB 等待状态。模拟接收端用原厂 V1.25 和 FlashPilot 0.38 样本核对了全部报文。尚未验证真实设备的应答内容、写入结果和重启。正式使用前请准备好电脑端 G3 和原厂恢复固件。
+0.2 已在一台 X3-S 上读到 Godox_IAP 和预期 USB 接口，两次查询没有型号回包。0.4 已在 ESP32-S3 上验证启动、PSRAM 自检、热点和 USB 等待状态。模拟接收端用原厂 V1.25 和 FlashPilot 0.38 样本核对了全部报文。手机尺寸浏览器在模拟服务通过改名、改密、升级锁定和掉线提示测试。真实热点切换、断电保存和 BOOT 恢复还需实测。正式使用前请准备好电脑端 G3 和原厂恢复固件。

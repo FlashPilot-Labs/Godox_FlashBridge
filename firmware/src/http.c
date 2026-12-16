@@ -4,6 +4,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "freertos/task.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
@@ -16,6 +17,13 @@ static QueueHandle_t snapshots;
 static uint8_t *cache;
 static image_t current;
 static char token[17];
+static httpd_handle_t bridge_server;
+static char wifi_rev[9];
+
+static void new_revision(void)
+{
+    snprintf(wifi_rev, sizeof(wifi_rev), "%08x", (unsigned)esp_random());
+}
 
 static const char *blocker(const device_t *dev, const g3_progress_t *p)
 {
@@ -39,6 +47,8 @@ static esp_err_t status(httpd_req_t *req)
     static const char *errors[] = {"", "timeout", "io", "removed", "reply", "changed"};
     g3_progress_t p = fb_progress();
     bool same = current.size && !strcmp(p.token, token);
+    char ssid[FB_SSID_MAX * 2 + 1];
+    fb_ap_json_name(fb_ap_current(), ssid);
     char json[1536];
     int n = snprintf(json, sizeof(json),
         "{\"version\":\"" FB_VERSION "\",\"state\":\"%s\",\"vid\":%u,\"pid\":%u,"
@@ -46,7 +56,8 @@ static esp_err_t status(httpd_req_t *req)
         "\"connections\":%u,\"attempts\":%u,\"reports\":%u,\"psram\":%u,"
         "\"capacity\":%u,\"size\":%u,\"sha256\":\"%s\",\"filename\":\"%s\","
         "\"footer\":\"%s\",\"tag\":\"%s\",\"token\":\"%s\",\"blocked\":\"%s\","
-        "\"phase\":\"%s\",\"active\":%s,\"confirmed\":%u,\"total\":%u,\"error\":\"%s\"}",
+        "\"phase\":\"%s\",\"active\":%s,\"confirmed\":%u,\"total\":%u,\"error\":\"%s\","
+        "\"ssid\":\"%s\",\"wifiRev\":\"%s\"}",
         d.state, d.vid, d.pid, d.revision, d.hid.in, d.hid.out, d.product, d.identity,
         d.connections, d.attempts, d.reports,
         (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM), cache ? FB_CAPACITY : 0u,
@@ -54,7 +65,7 @@ static esp_err_t status(httpd_req_t *req)
         current.footer ? current.footer : "", current.label, current.size ? token : "", blocker(&d,&p),
         same ? p.phase : "idle", p.active ? "true" : "false", same ? p.confirmed : 0u,
         same ? p.total : (unsigned)((current.body_size + G3_BLOCK - 1) / G3_BLOCK),
-        same ? errors[p.error] : "");
+        same ? errors[p.error] : "", ssid, wifi_rev);
     if (n < 0 || (size_t)n >= sizeof(json)) return httpd_resp_send_500(req);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -75,6 +86,55 @@ static bool local_action(httpd_req_t *req)
     char header[12];
     return httpd_req_get_hdr_value_str(req, "X-FlashBridge", header, sizeof(header)) == ESP_OK
         && strcmp(header, "1") == 0;
+}
+
+static void reset_wifi(void *unused)
+{
+    (void)unused;
+    if (fb_progress().active) return;
+    const fb_ap_t *defaults = fb_ap_defaults();
+    if (fb_ap_store(defaults) == ESP_OK && fb_ap_apply(defaults) == ESP_OK) {
+        new_revision();
+        ESP_LOGI("bridge", "Hotspot defaults restored");
+    } else ESP_LOGE("bridge", "Cannot restore hotspot settings");
+}
+
+void fb_http_reset_wifi(void)
+{
+    // Queue on the HTTP task so the button and the start route cannot race.
+    if (bridge_server && httpd_queue_work(bridge_server, reset_wifi, NULL) != ESP_OK)
+        ESP_LOGW("bridge", "Cannot queue hotspot reset");
+}
+
+static esp_err_t wifi_settings(httpd_req_t *req)
+{
+    if (!local_action(req) || req->content_len < 2 || req->content_len > FB_WIFI_MAX)
+        return reject(req, "400 Bad Request", "热点设置格式无效");
+    if (fb_progress().active) return reject(req, "409 Conflict", "升级期间不能修改热点");
+    char revision[sizeof(wifi_rev)];
+    if (httpd_req_get_hdr_value_str(req, "X-WiFi-Rev", revision, sizeof(revision)) != ESP_OK ||
+        strcmp(revision, wifi_rev)) return reject(req, "409 Conflict", "热点设置已变化，请刷新后重试");
+    uint8_t body[FB_WIFI_MAX];
+    size_t n = 0;
+    while (n < req->content_len) {
+        int count = httpd_req_recv(req, (char *)body + n, req->content_len - n);
+        if (count <= 0) return reject(req, "408 Request Timeout", "请求中断，请重新提交");
+        n += (size_t)count;
+    }
+    fb_ap_t next;
+    if (!fb_ap_parse(&next, fb_ap_current(), body, n))
+        return reject(req, "400 Bad Request", "请检查热点名称和密码格式");
+    if (fb_ap_store(&next) != ESP_OK)
+        return reject(req, "500 Internal Server Error", "保存失败，热点未切换");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    esp_err_t sent = httpd_resp_sendstr(req, "ok");
+    // Give the phone time to receive the response. No start request can be
+    // serviced until this handler returns. The PSRAM cache stays intact.
+    vTaskDelay(pdMS_TO_TICKS(900));
+    if (fb_ap_apply(&next) == ESP_OK) new_revision();
+    return sent;
 }
 
 static esp_err_t clear(httpd_req_t *req)
@@ -174,6 +234,7 @@ static esp_err_t start_job(httpd_req_t *req)
 esp_err_t fb_http_start(QueueHandle_t state)
 {
     snapshots = state;
+    new_revision();
     if (psa_crypto_init() == PSA_SUCCESS)
         cache = heap_caps_malloc(FB_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -188,6 +249,7 @@ esp_err_t fb_http_start(QueueHandle_t state)
         { .uri = "/", .method = HTTP_GET, .handler = home },
         { .uri = "/api/status", .method = HTTP_GET, .handler = status },
         { .uri = "/api/image", .method = HTTP_POST, .handler = upload },
+        { .uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_settings },
         { .uri = "/api/start", .method = HTTP_POST, .handler = start_job },
         { .uri = "/api/clear", .method = HTTP_POST, .handler = clear },
     };
@@ -198,5 +260,6 @@ esp_err_t fb_http_start(QueueHandle_t state)
             return err;
         }
     }
+    bridge_server = server;
     return ESP_OK;
 }

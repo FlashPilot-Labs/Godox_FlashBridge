@@ -15,6 +15,7 @@ from inspect_bin import inspect
 
 MAX_SIZE = 4 * 1024 * 1024
 cached = {}
+wifi = dict(ssid="FlashBridge", wifiRev=secrets.token_hex(4))
 lock = threading.RLock()
 
 
@@ -50,7 +51,7 @@ class Web(BaseHTTPRequestHandler):
         state = self.fixture_state()
         if state == 'offline':
             return None
-        values = dict(version='0.3 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
+        values = dict(version='0.4 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
                       connections=0,attempts=0,reports=0,psram=8388608,capacity=MAX_SIZE,size=0,
                       filename='',sha256='',footer='',tag='',phase='idle',confirmed=0,total=0,
                       token='',active=False,error='',blocked='file')
@@ -62,6 +63,7 @@ class Web(BaseHTTPRequestHandler):
             values.update(product='Godox_IAP')
         if state == 'identified':
             values.update(identity='X3S',reports=1)
+        values.update(wifi)
         values.update(cached)
         started = values.pop('started', None)
         ok = values.pop('layout',False)
@@ -105,6 +107,25 @@ class Web(BaseHTTPRequestHandler):
         d = self.snapshot()
         if d is None or d['active']:
             return self.reply(b'busy', 'text/plain', 409)
+        if self.path == '/api/wifi':
+            if self.headers.get('X-WiFi-Rev') != wifi['wifiRev']:
+                return self.reply(b'stale', 'text/plain', 409)
+            n = int(self.headers.get('Content-Length', '0'))
+            if not 2 <= n <= 96:
+                return self.send_error(400)
+            body = self.rfile.read(n)
+            name, delimiter, password = body.partition(b'\n')
+            if (len(body) != n or not delimiter or not 1 <= len(name) <= 32 or
+                    name.strip(b' ') != name or re.search(rb'[\x00-\x1f\x7f]',name) or
+                    (password and not re.fullmatch(rb'[\x20-\x7e]{8,63}',password))):
+                return self.send_error(400)
+            try:
+                ssid = name.decode('utf8')
+            except UnicodeError:
+                return self.send_error(400)
+            # Demo settings stay in memory. Never persist or echo a password.
+            wifi.update(ssid=ssid,wifiRev=secrets.token_hex(4))
+            return self.reply(b'ok', 'text/plain')
         if self.path == '/api/start':
             target='tagged' if d['identity'] else 'manual-x3s'
             expected=f"{d['connections']}/{d['token']}/{d['sha256']}/{target}"
