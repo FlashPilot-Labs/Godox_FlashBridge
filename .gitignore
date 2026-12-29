@@ -10,3 +10,16 @@ __pycache__/
 *.pyc
 .playwright-cli/
 output/playwright/
+
+# Device dumps, local logs, personal settings and generated archives
+*.bin
+*.elf
+*.map
+*.log
+*.zip
+.env
+.env.*
+.venv/
+.vscode/
+.DS_Store
+Thumbs.db

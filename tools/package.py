@@ -5,6 +5,7 @@ import re
 import struct
 import subprocess
 import sys
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 root = Path(__file__).absolute().parent.parent
 build = root/"firmware"/".pio"/"build"/"n16r8"
@@ -43,6 +44,26 @@ for path in (str(Path.home()),str(root),str(root.resolve())):
         raise SystemExit("Local path in release image")
 digest = hashlib.sha256(data).hexdigest()
 (release/(name+".sha256")).write_text(f"{digest}  {name}\n", encoding="ascii")
-(release/"README.md").write_bytes((root/"docs"/"quickstart.md").read_bytes())
+(release/"README.md").write_bytes((root/"docs"/"使用指南.md").read_bytes())
 print(f"{name}  {len(data)} bytes  {digest}")
 print(f"Remaining app partition: {0x400000 - len(app)} bytes")
+
+# Only these files enter the public kit. Ignore other local release artifacts.
+kit = out.with_suffix(".zip")
+notices = ("Apache-2.0", "FreeRTOS", "GCC-Runtime-Library-Exception",
+           "http-parser", "lwIP", "picolibc", "wpa_supplicant")
+entries = {path.name: path for path in (out, release/(name+".sha256"), release/"README.md")}
+entries.update({key: root/key for key in ("LICENSE", "THIRD_PARTY.md")})
+for notice in notices:
+    key = f"docs/licenses/{notice}.txt"
+    entries[key] = root/key
+with ZipFile(kit, "w") as z:
+    for key, path in entries.items():
+        # Stable timestamps and member names, independent of the build directory.
+        z.writestr(ZipInfo(key), path.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+with ZipFile(kit) as z:
+    if z.testzip() or z.namelist() != list(entries) or z.read(name) != data:
+        raise SystemExit("Public kit verification failed")
+kit_hash = hashlib.sha256(kit.read_bytes()).hexdigest()
+(release/(kit.name+".sha256")).write_text(f"{kit_hash}  {kit.name}\n", encoding="ascii")
+print(f"{kit.name}  {kit.stat().st_size} bytes  {kit_hash}")
