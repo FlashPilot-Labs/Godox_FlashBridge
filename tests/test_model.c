@@ -30,6 +30,19 @@ static void test_usb(void)
         CHECK(!g3_find_interface(cfg,sizeof(cfg),&hid));
         cfg[offset] = save;
     }
+    // A separate interface may coexist with the upgrade HID, but two possible
+    // targets or a pair of endpoints on different interfaces are ambiguous.
+    uint8_t composite[73];
+    memcpy(composite,cfg,sizeof(cfg));
+    composite[2]=sizeof(composite); composite[4]=2;
+    memcpy(composite+41,cfg+9,32);
+    composite[43]=3; composite[61]=0x81; composite[68]=2;
+    CHECK(!g3_find_interface(composite,sizeof(composite),&hid));
+    composite[14]=0xff;
+    CHECK(g3_find_interface(composite,sizeof(composite),&hid));
+    CHECK(hid.number==3 && hid.in==0x81 && hid.out==2);
+    composite[14]=3; composite[13]=1; composite[45]=1;
+    CHECK(!g3_find_interface(composite,sizeof(composite),&hid));
     char s[6];
     uint8_t utf16[] = {'X',0,'"',0,'\\',0,1,0,0x23,0x4e,'Y',0};
     fb_printable(s,sizeof(s),utf16,sizeof(utf16)/2,2);

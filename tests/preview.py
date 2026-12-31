@@ -31,18 +31,13 @@ lock = threading.RLock()
 
 
 def check_layout(body):
-    if not 1024 <= len(body) <= 0xfb800:
+    if len(body) < 1024 or body.startswith((b'PK\x03\x04',b'Rar!',b'7z\xbc\xaf\x27\x1c')):
         return False
-    sp = int.from_bytes(body[:4], 'little')
-    if sp % 4 or not 0x20000000 < sp <= 0x20080000:
+    if body[0] == 0xe9 and 1 <= body[1] <= 16 and body[12:14] == b'\x09\0':
         return False
-    for i in range(1, 16):
-        ptr = int.from_bytes(body[4*i:4*i+4], 'little')
-        if i > 3 and not ptr:
-            continue
-        if not (ptr % 2 and 0x08004840 <= ptr < 0x08004800 + len(body)):
-            return False
-    return True
+    if body[3] in (0x10, 0x20) and body[7] == 8 and (body[0] & 3 or not body[4] & 1):
+        return False
+    return body[:63] != body[1:64]
 
 
 class Web(BaseHTTPRequestHandler):
@@ -62,14 +57,17 @@ class Web(BaseHTTPRequestHandler):
         state = self.fixture_state()
         if state == 'offline':
             return None
-        values = dict(version='0.6 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
+        values = dict(version='0.7 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
                       connections=0,attempts=0,reports=0,psram=8388608,capacity=MAX_SIZE,size=0,
                       filename='',sha256='',footer='',tag='',phase='idle',confirmed=0,total=0,
                       token='',active=False,error='',blocked='file')
         if state != 'waiting':
             values.update(vid=0x0483,pid=0x572b,revision=0x0200,product='USB HID',attempts=2,
                           connections=1,**{'in':129,'out':1})
-        if state == 'no_reply':
+        if state == 'legacy_st':
+            state = 'no_reply'
+            values.update(state=state, product='st', connections=4, out=2)
+        elif state == 'no_reply':
             # X3-S on FlashBridge 0.2. USB enumeration alone supplies no model.
             values.update(product='Godox_IAP')
         if state == 'identified':
@@ -81,6 +79,7 @@ class Web(BaseHTTPRequestHandler):
         values.update({k:v for k,v in cached.items() if k != "body"})
         started = values.pop('started', None)
         ok = values.pop('layout',False)
+        label = values.pop('full_label','')
         if started is not None:
             age = time.monotonic() - started
             phase = 'handshake' if age < 1 else 'prepare' if age < 2 else 'writing' if age < 12 else 'done'
@@ -91,7 +90,9 @@ class Web(BaseHTTPRequestHandler):
                 values.update(blocked='footer')
             elif state not in ['identified','no_reply']:
                 values.update(blocked='device')
-            elif (state=='identified' or values['footer']) and 'X3S' not in values['tag']:
+            elif state == 'identified' and not values['footer']:
+                values.update(blocked='tag')
+            elif state == 'identified' and values['identity'] not in label:
                 values.update(blocked='model')
             else:
                 values.update(blocked='' if ok else 'format')
@@ -207,7 +208,7 @@ class Web(BaseHTTPRequestHandler):
             wifi.update(ssid=ssid,wifiRev=secrets.token_hex(4))
             return self.reply(b'ok', 'text/plain')
         if self.path == '/api/start':
-            target='tagged' if d['identity'] else 'manual-x3s'
+            target='tagged' if d['identity'] else 'manual-g3'
             expected=f"{d['connections']}/{d['token']}/{d['sha256']}/{target}"
             if d['blocked'] or self.headers.get('X-Confirm') != expected:
                 return self.reply(b'stale', 'text/plain', 409)
@@ -239,7 +240,7 @@ class Web(BaseHTTPRequestHandler):
                           token=secrets.token_hex(8))
             model = report['model_hint']
             if model is not None:
-                cached.update(footer='md5', tag=model[:96])
+                cached.update(footer='md5', tag=model[:96], full_label=model)
         except ValueError:
             cached.update(footer='invalid')
         return self.status()

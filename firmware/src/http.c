@@ -400,7 +400,7 @@ static esp_err_t start_job(httpd_req_t *req)
     if (blocker(&dev, &p)[0]) return reject(req, "409 Conflict", "无法开始升级，请刷新并核对设备和固件");
     char supplied[128], expected[128];
     snprintf(expected, sizeof(expected), "%u/%s/%s/%s", dev.connections, token,
-             current.sha256, dev.identity[0] ? "tagged" : "manual-x3s");
+             current.sha256, dev.identity[0] ? "tagged" : "manual-g3");
     if (httpd_req_get_hdr_value_str(req, "X-Confirm", supplied, sizeof(supplied)) != ESP_OK ||
         strcmp(supplied, expected)) return reject(req, "409 Conflict", "确认已失效，请重新核对设备和固件");
 

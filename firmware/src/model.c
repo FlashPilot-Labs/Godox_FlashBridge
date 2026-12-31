@@ -1,31 +1,44 @@
 #include "model.h"
 #include <string.h>
 
-// Never combine endpoints from different interfaces. Require a single non-boot
-// HID interface with a 64-byte interrupt endpoint in each direction.
+// Select a unique non-boot HID in the active configuration. A composite
+// device may also have unrelated interfaces. Never mix their endpoints.
 bool g3_find_interface(const uint8_t *config, size_t bytes, hid_pair_t *pair)
 {
-    if (!config || bytes < 9 || config[0] < 9 || config[1] != 2 ||
-        (size_t)(config[2] | (config[3] << 8)) != bytes || config[4] != 1) return false;
-    hid_pair_t found = {0};
-    bool match = false;
-    for (size_t pos = 0; pos < bytes; ) {
+    if (!config || !pair || bytes < 9 || config[0] < 9 || config[1] != 2 ||
+        (size_t)(config[2] | (config[3] << 8)) != bytes || !config[4]) return false;
+    hid_pair_t candidate = {0}, found = {0};
+    unsigned interfaces = 0, endpoints = 0, declared = 0;
+    bool hid = false, have_interface = false;
+    for (size_t pos = config[0]; ; ) {
         const uint8_t *d = config + pos;
-        if (bytes - pos < 2 || d[0] < 2 || d[0] > bytes - pos) return false;
-        if (d[1] == 4) {
-            if (d[0] < 9 || match || d[3] || d[4] != 2 || d[5] != 3 || d[6] || d[7]) return false;
-            found.number = d[2];
-            match = true;
+        if (pos < bytes && (bytes - pos < 2 || d[0] < 2 || d[0] > bytes - pos)) return false;
+        if (pos == bytes || d[1] == 4) {
+            if (endpoints != declared) return false;
+            if (hid && candidate.in && candidate.out) {
+                if (found.in) return false;
+                found = candidate;
+            }
+            if (pos == bytes) break;
+            if (d[0] < 9) return false;
+            have_interface = true;
+            if (!d[3]) ++interfaces;
+            endpoints = 0;
+            declared = d[4];
+            hid = !d[3] && declared == 2 && d[5] == 3 && !d[6] && !d[7];
+            candidate = (hid_pair_t){ .number = d[2] };
         } else if (d[1] == 5) {
-            if (d[0] < 7 || !match || !(d[2] & 15) || (d[2] & 0x70) ||
-                (d[3] & 3) != 3 || d[4] != G3_PACKET || d[5] || !d[6]) return false;
-            uint8_t *slot = d[2] & 0x80 ? &found.in : &found.out;
-            if (*slot) return false;
-            *slot = d[2];
+            if (!have_interface || d[0] < 7 || ++endpoints > declared) return false;
+            if (hid) {
+                if (!(d[2] & 15) || (d[2] & 0x70) || (d[3] & 3) != 3 ||
+                    d[4] != G3_PACKET || d[5] || !d[6]) hid = false;
+                else if (d[2] & 0x80) candidate.in = d[2];
+                else candidate.out = d[2];
+            }
         }
         pos += d[0];
     }
-    if (!found.in || !found.out) return false;
+    if (interfaces != config[4] || !found.in) return false;
     *pair = found;
     return true;
 }

@@ -56,10 +56,10 @@ class TestUpload(unittest.TestCase):
         def upload_key():
             d=self.send('image',body,digest)
             self.assertEqual((d['total'], d['blocked'], d['phase']), (3,'','idle'))
-            return '1/'+d['token']+'/'+digest+'/manual-x3s'
+            return '1/'+d['token']+'/'+digest+'/manual-g3'
         old=upload_key()
         new=upload_key()
-        for key in [None,old,'2'+new[1:],new.replace('manual-x3s','tagged')]:
+        for key in [None,old,'2'+new[1:],new.replace('manual-g3','tagged')]:
             with self.assertRaises(HTTPError) as ex:
                 self.send('start',b'',confirm=key)
             self.assertEqual(ex.exception.code,409)
@@ -79,6 +79,37 @@ class TestUpload(unittest.TestCase):
         cached['started']-=7
         self.assertEqual(self.send('status')['confirmed'],3)
         self.assertEqual(self.send('status')['blocked'],'replug')
+
+    @patch.object(Web, 'fixture_state', return_value='legacy_st')
+    def test_generic_g3_manual(self,_):
+        body=bytes.fromhex('48150020 d5300008 85e40008 39c00008') + bytes(79300-16)
+        digest=hashlib.sha256(body).hexdigest()
+        d=self.send('image',body,digest,'V860III_S_V1.1_sync33225.bin')
+        self.assertEqual((d['product'],d['in'],d['out'],d['attempts'],d['reports']),('st',129,2,2,0))
+        self.assertEqual((d['total'],d['blocked'],d['active']),(78,'',False))
+        key=f"4/{d['token']}/{digest}/"
+        for old in ('manual-x3s','tagged'):
+            with self.assertRaises(HTTPError) as ex:
+                self.send('start',b'',confirm=key+old)
+            self.assertEqual(ex.exception.code,409)
+        with patch.object(Web,'fixture_state',return_value='invalid_reply'):
+            self.assertTrue(self.send('status')['blocked'])
+        self.assertTrue(self.send('start',b'',confirm=key+'manual-g3')['active'])
+
+    def test_model_switch(self):
+        body=bytes.fromhex('48150020 d5300008 85e40008 39c00008') + bytes(1008)
+        def upload(label):
+            raw=body
+            if label:
+                raw+=hashlib.md5(body).digest()+label+len(label).to_bytes(2,'little')+bytes.fromhex('aa55669977882233')
+            return self.send('image',raw,hashlib.sha256(raw).hexdigest())
+        with patch.object(Web,'fixture_state',return_value='identified'):
+            self.assertEqual(upload(b'')['blocked'],'tag')
+            self.assertEqual(upload(b'OTHER')['blocked'],'model')
+            self.assertEqual(upload(b'X'*110+b'X3S')['blocked'],'')
+            self.assertEqual(upload(b'OTHER')['blocked'],'model')
+        with patch.object(Web,'fixture_state',return_value='legacy_st'):
+            self.assertEqual(self.send('status')['blocked'],'')
 
     def wifi(self,body,rev,reset=False):
         headers={'X-FlashBridge':'1','X-WiFi-Rev':rev}
@@ -139,7 +170,7 @@ class TestUpload(unittest.TestCase):
         self.assertNotEqual(loaded['token'],d['token'])
         self.assertEqual((loaded['sha256'],loaded['blocked'],loaded['active']),(digest,'',False))
         with self.assertRaises(HTTPError) as ex:
-            self.send('start',b'',confirm='1/'+d['token']+'/'+digest+'/manual-x3s')
+            self.send('start',b'',confirm='1/'+d['token']+'/'+digest+'/manual-g3')
         self.assertEqual(ex.exception.code,409)
         deleted=self.send('slots',b'',slot='delete/10/'+loaded['slotRev'])
         self.assertEqual(deleted['space'],POOL)

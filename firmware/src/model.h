@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FB_VERSION "0.6"
+#define FB_VERSION "0.7"
 #define FB_NAME_MAX 180
 #define FB_CAPACITY (4u * 1024 * 1024)
 #define G3_PACKET 64

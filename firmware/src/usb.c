@@ -16,7 +16,7 @@ typedef struct {
     usb_transfer_t *rx, *tx;
     bool reading, writing, claimed, gone, probing, stopping;
     bool ready, running, received, used;
-    int64_t retry_at, deadline;
+    int64_t deadline;
 } link_t;
 static link_t link_state;
 static uint8_t pending_addr;
@@ -59,17 +59,18 @@ static void done(usb_transfer_t *t)
         return;
     }
     if (t == l->rx) {
+        char id[G3_MODEL + 1];
         ++dev.reports;
-        if (!g3_identity(t->data_buffer, G3_PACKET, dev.identity)) {
+        if (!g3_identity(t->data_buffer, G3_PACKET, id) ||
+            (dev.identity[0] && strcmp(dev.identity, id))) {
             l->probing = l->ready = false;
+            dev.identity[0] = 0;
             publish("invalid_reply");
             return;
         }
-    }
-    if (dev.identity[0] && !l->writing) {
-        l->probing = false;
-        l->ready = true;
-        publish("identified");
+        strcpy(dev.identity, id);
+        // A late A1 cancels manual review. A duplicate must match the first.
+        if (l->ready) publish("identified");
     }
 }
 
@@ -85,22 +86,24 @@ static bool submit(usb_transfer_t *t, uint8_t ep)
 static void service_probe(void)
 {
     link_t *l = &link_state;
-    int64_t now = esp_timer_get_time();
-    if (now >= l->deadline) {
+    // G3 issues two consecutive A0 writes, even when the first returns A1.
+    // Leave an IN pending for a possible duplicate, or the first handshake.
+    if (!l->reading && dev.reports < 2) {
+        l->reading = submit(l->rx, dev.hid.in);
+        if (!l->reading) {
+            l->probing = false;
+            publish("io_error");
+            return;
+        }
+    }
+    bool sent = dev.attempts == 2 && !l->writing;
+    if ((sent && dev.identity[0]) || esp_timer_get_time() >= l->deadline) {
         l->probing = false;
-        l->ready = !l->writing && dev.attempts == 2 && !dev.reports && l->reading;
-        publish(l->ready ? "no_reply" : "io_error");
+        l->ready = sent && (dev.identity[0] || (!dev.reports && l->reading));
+        publish(!l->ready ? "io_error" : dev.identity[0] ? "identified" : "no_reply");
         return;
     }
-    if (dev.identity[0]) return; // Still waiting for the query OUT completion.
-    if (!l->reading) l->reading = submit(l->rx, dev.hid.in);
-    if (!l->reading) {
-        l->probing = false;
-        publish("io_error");
-        return;
-    }
-    if (!l->writing && dev.attempts < 2 && now >= l->retry_at) {
-        // Enumeration may only send G3's identity query.
+    if (!l->writing && dev.attempts < 2) {
         g3_query(l->tx->data_buffer);
         l->writing = submit(l->tx, dev.hid.out);
         if (!l->writing) {
@@ -109,7 +112,6 @@ static void service_probe(void)
             return;
         }
         ++dev.attempts;
-        l->retry_at = now + 350000;
         publish("query");
     }
 }
@@ -254,7 +256,7 @@ static g3_result_t send_report(const uint8_t *packet)
 static g3_result_t receive_report(uint8_t *packet, unsigned timeout_ms)
 {
     link_t *l = &link_state;
-    // Legacy probes leave one IN outstanding. Reuse it for the handshake.
+    // Reuse any outstanding probe IN for the handshake.
     if (!l->received && !l->reading) {
         l->reading = submit(l->rx, dev.hid.in);
         if (!l->reading) return G3_IO;

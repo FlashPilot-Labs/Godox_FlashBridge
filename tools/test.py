@@ -26,7 +26,7 @@ def main():
         binary = out / ("test_" + name + (".exe" if os.name == "nt" else ""))
         sources = [f"firmware/src/{module}.c" for module in modules]
         libs = []
-        if name == "slots":
+        if name in ("slots", "upgrade"):
             libs.append("-lcrypto")
             if os.name == "nt":
                 libs += ["-lws2_32", "-lgdi32", "-lcrypt32"]

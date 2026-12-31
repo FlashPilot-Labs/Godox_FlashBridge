@@ -54,7 +54,7 @@ nav button{flex-direction:column;gap:4px;min-height:56px;white-space:nowrap;padd
 #openInfo{border-radius:0;padding:0 18px;width:100%;justify-content:space-between;color:#c4c4cc;font-weight:400}
 #openInfo #id{font:13px ui-monospace,monospace;overflow-wrap:anywhere;text-align:left}#openInfo .cluster{gap:4px;flex:none}
 #info{padding:0 14px 12px}#info>.line{background:#141416;position:sticky;top:0;padding:8px 4px}
-#info .card{margin:0 0 8px}#closeInfo{width:42px;color:#ccc;font-size:17px}
+#info .card{margin:0}#closeInfo{width:42px;color:#ccc;font-size:17px}
 #choices{display:flex;gap:10px}#choices>*{flex:1}#openLibrary,#saveSlot{width:100%;min-height:46px;border:1px solid #3f3f46}
 #openLibrary{margin-top:10px}#saveSlot{margin-top:16px;color:var(--white)}
 #library .pad>.line{padding:0;border:none}
@@ -296,12 +296,6 @@ progress::-moz-progress-bar{background:#fff}
     <div class="line"><span class="label">累计接入</span><b id="connections"></b></div>
     <div class="line"><span class="label">PSRAM / 缓存上限</span><b id="ram"></b></div>
   </div>
-  <details class="card pad"><summary>X3-S 连接方法</summary>
-    <p>先确认开发板原生 USB 口能安全供电。串口用于给开发板供电，神牛设备接原生 USB 口。</p>
-    <p>方法一　X3-S 关机后，按住调节旋钮插入数据线。</p>
-    <p>方法二　在神牛菜单打开「设置 → 设备信息 → 升级固件」，按机身提示进入升级模式。</p>
-    <p>若仍在等待，请检查数据线和 USB 供电。USB 设备版本不代表机身固件版本。</p>
-  </details>
 </dialog>
 <dialog id="action" aria-labelledby="actionTitle">
   <h2 id="actionTitle"></h2>
@@ -332,7 +326,7 @@ const states={
  identified:['已连接设备','设备返回的型号信息已通过报文校验。'],
  other:['已接入其他 USB 设备','设备编号与 G3 不符，未发送查询。'],
  layout:['USB 接口不匹配','未找到预期的 HID 端点，未发送查询。'],
- no_reply:['已连接设备','设备没有返回型号，请手动核对机身和固件。'],
+ no_reply:['已连接设备','设备未返回型号，请手动核对机身和固件。'],
  invalid_reply:['设备返回信息异常','没有有效的型号回包，请查看连接详情。'],
  host_error:['USB 主机启动失败','请检查开发板和启动日志。'],
  io_error:['USB 通信异常','请检查供电和数据线，再重新连接。'],
@@ -342,12 +336,13 @@ const states={
 let busy=false, online=false, limit=0, serial=0, snapshot=null, pending='';
 const stages={queued:'正在准备任务',handshake:'正在等待设备应答',prepare:'正在准备写入',writing:'正在写入固件',done:'设备已应答全部数据块'};
 const failures={timeout:'等待设备超时',removed:'USB 已断开',io:'USB 传输失败',reply:'设备应答异常',changed:'设备连接已变化'};
-const blocks={device:'请接入处于升级模式的受支持设备。',replug:'要再次升级，请重新接入升级模式。',
+const blocks={device:'设备尚未就绪，请查看上方的 USB 连接状态。',
+ tag:'设备已返回型号，所选文件缺少 G3 型号标签。请核对固件版本。',replug:'要再次升级，请重新接入升级模式。',
  model:'固件型号无法与设备匹配，请检查型号和文件。',footer:'固件尾部校验异常，请重新获取文件。',
- format:'文件结构不符合支持的应用固件格式。请检查是否选错文件。'};
+ format:'文件结构异常，请选择解压后的神牛设备 BIN，勿选开发板程序。'};
 function key(d){
  return d&&!d.blocked&&d.token&&d.size&&!d.active?
-  [d.connections,d.token,d.sha256,d.identity?'tagged':'manual-x3s'].join('/'):'';
+  [d.connections,d.token,d.sha256,d.identity?'tagged':'manual-g3'].join('/'):'';
 }
 function stage(d){
  snapshot=d;
@@ -357,7 +352,7 @@ function stage(d){
  const error=d.error, done=d.phase==='done', ready=!!key(d);
  const count=d.confirmed||0, total=d.total||0;
  let title=ready?'等待确认':'暂时无法升级', msg=blocks[d.blocked]||
-   (d.identity?'请核对固件和机身型号。':'此连接仅支持手动确认 X3-S 应用固件。');
+   (d.identity?'请核对固件和机身型号。':'设备未返回型号，请核对机身、硬件版本和固件后再确认。');
  if(d.active){
   title=stages[d.phase]||'升级中';msg='请勿拔掉供电线或数据线。进度按设备应答的块数计算。';
  }else if(error){
@@ -380,8 +375,8 @@ $('start').onclick=()=>{
  const d=snapshot;if(busy||!online||!key(d))return;
  pending=key(d); $('accept').checked=false; $('confirm').disabled=true;
  text('reviewFile',displayName(d.filename)+' · '+d.total+' 块');
- text('target',d.identity?'设备返回型号 '+d.identity+'，文件标注 '+d.tag:'设备仅报告 Godox_IAP，无法自动确认型号。');
- text('acceptText',d.identity?'我已核对机身型号和文件，确认适用于此设备。':'我确认已连接 X3-S，所选文件是适用于 X3-S 的应用固件。');
+ text('target',d.identity?'设备返回型号 '+d.identity+'，文件标注 '+d.tag:'设备未返回型号，无法自动判断固件是否适用。'+(d.tag?'文件标注为 '+d.tag+'。':''));
+ text('acceptText',d.identity?'我已核对机身型号和文件，确认适用于此设备。':'我已核对机身型号、硬件版本和固件来源，确认文件适用于这台设备。');
  $('review').showModal();
 };
 $('review').onclose=()=>{pending=''};
@@ -646,7 +641,7 @@ function show(d){
  text('pick',busy?'处理中…':d.size?'更换固件':'选择并上传固件');
  if(d.size){
   text('filename',displayName(d.filename));
-  text('verified','文件校验通过 · '+d.size.toLocaleString()+' 字节');
+  text('verified','上传内容已核对 · '+d.size.toLocaleString()+' 字节');
   text('hash',d.sha256);
   const invalid=d.footer==='invalid';
   let message='文件未提供型号信息，请自行核对适用设备。';
