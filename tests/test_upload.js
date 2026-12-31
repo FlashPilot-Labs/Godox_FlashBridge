@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
-const functions=html.slice(html.indexOf('function sha256Local'),html.indexOf('async function send('));
+const functions=fs.readFileSync(path.join(__dirname,'../web/hash.js'),'utf8')+html.slice(html.indexOf('function nameHeader'),html.indexOf('async function send('));
 const context=vm.createContext({});
 vm.runInContext(functions,context);
 const original=process.argv.slice(2).map(p=>fs.readFileSync(p));

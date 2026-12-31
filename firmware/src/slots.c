@@ -154,19 +154,31 @@ fb_save_result_t fb_save(fb_library_t *lib, unsigned index, const image_t *img, 
     return ok && done == e.size && commit(lib, index, &e) ? FB_SAVED : FB_IO_ERROR;
 }
 
+bool fb_read_chunk(const fb_library_t *lib, unsigned index, size_t offset, void *dst, size_t len)
+{
+    if (!lib->disk || index >= FB_SLOT_COUNT || !dst || !len) return false;
+    const fb_entry_t *e = &lib->dir.entry[index];
+    if (offset >= e->size || len > e->size - offset) return false;
+    uint8_t *p = dst;
+    while (len) {
+        size_t within = offset % FB_EXTENT, n = FB_EXTENT - within;
+        if (n > len) n = len;
+        uint32_t pos = data_offset(e->blocks[offset / FB_EXTENT]) + within;
+        if (!lib->disk->read(pos, p, n)) return false;
+        offset += n;
+        p += n;
+        len -= n;
+    }
+    return true;
+}
+
 bool fb_load(const fb_library_t *lib, unsigned index, image_t *img, uint8_t *cache)
 {
     *img = (image_t){0};
     if (!lib->disk || index >= FB_SLOT_COUNT || !cache) return false;
     const fb_entry_t *e = &lib->dir.entry[index];
     if (!e->size) return false;
-    size_t done = 0;
-    for (unsigned i = 0; i < blocks(e->size); ++i) {
-        size_t n = e->size - done;
-        if (n > FB_EXTENT) n = FB_EXTENT;
-        if (!lib->disk->read(data_offset(e->blocks[i]), cache + done, n)) return false;
-        done += n;
-    }
+    if (!fb_read_chunk(lib, index, 0, cache, e->size)) return false;
     if (!verified(lib->disk, img, cache, e->size, e->sha256)) return false;
     memcpy(img->filename, e->filename, sizeof(img->filename));
     return true; // Caller re-inspects the G3 footer before publishing.

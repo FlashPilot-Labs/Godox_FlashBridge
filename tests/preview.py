@@ -1,4 +1,4 @@
-"""Loopback-only phone UI fixture. Never opens USB or stores a submitted file."""
+"""Loopback-only phone UI fixture. No USB, submitted files stay in memory."""
 import hashlib
 import json
 import re
@@ -15,6 +15,14 @@ from inspect_bin import inspect
 
 MAX_SIZE = 4 * 1024 * 1024
 cached = {}
+presets = [bytes(135)] * 5
+preset_rev = secrets.token_hex(4)
+def worker_script():
+    files = ROOT/'web'/'sync'
+    return b''.join([(ROOT/'web'/'hash.js').read_bytes(), (files/'analysis.js').read_bytes(),
+                     (files/'firmware.js').read_bytes(), b'\nconst PROFILES=',
+                     (files/'devices.json').read_bytes(), b';\n', (files/'worker.js').read_bytes()])
+
 slots = [None] * 10
 library = dict(slotRev=secrets.token_hex(4))
 POOL = 190 * 65536
@@ -54,7 +62,7 @@ class Web(BaseHTTPRequestHandler):
         state = self.fixture_state()
         if state == 'offline':
             return None
-        values = dict(version='0.5 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
+        values = dict(version='0.6 DEMO',state=state,vid=0,pid=0,revision=0,product='',identity='',
                       connections=0,attempts=0,reports=0,psram=8388608,capacity=MAX_SIZE,size=0,
                       filename='',sha256='',footer='',tag='',phase='idle',confirmed=0,total=0,
                       token='',active=False,error='',blocked='file')
@@ -70,7 +78,7 @@ class Web(BaseHTTPRequestHandler):
         values.update(library, pool=POOL, space=POOL-sum(
             (s['size']+65535)//65536*65536 for s in slots if s),
             slots=[{k:s[k] for k in ('filename','size','sha256')} if s else None for s in slots])
-        values.update(cached)
+        values.update({k:v for k,v in cached.items() if k != "body"})
         started = values.pop('started', None)
         ok = values.pop('layout',False)
         if started is not None:
@@ -99,6 +107,11 @@ class Web(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             return self.reply((ROOT/'web'/'index.html').read_bytes(), 'text/html; charset=utf-8')
+        if self.path == '/sync-worker.js':
+            return self.reply(worker_script(), 'text/javascript; charset=utf-8')
+        if self.path in ('/sync.js','/hash.js'):
+            path = 'sync/ui.js' if self.path == '/sync.js' else 'hash.js'
+            return self.reply((ROOT/'web'/path).read_bytes(), 'text/javascript; charset=utf-8')
         if self.path == '/api/status':
             return self.status()
         self.send_error(404)
@@ -113,6 +126,36 @@ class Web(BaseHTTPRequestHandler):
         d = self.snapshot()
         if d is None or d['active']:
             return self.reply(b'busy', 'text/plain', 409)
+        if self.path == '/api/presets':
+            global preset_rev
+            action = self.headers.get('X-Preset-Action','')
+            n = int(self.headers.get('Content-Length',0))
+            match = re.fullmatch(r'(save|delete)/([1-5])/'+preset_rev,action)
+            if not match and action != 'list':
+                return self.reply(b'stale','text/plain',409)
+            if n != (135 if action.startswith('save/') else 0):
+                return self.send_error(400)
+            if match:
+                index = int(match[2])-1
+                record = self.rfile.read(n)
+                if n:
+                    k, count = int.from_bytes(record[:2],'little'), record[2]
+                    ids = record[3:3+count]
+                    name = record[103:].rstrip(b'\0')
+                    try:
+                        name.decode('utf8')
+                    except UnicodeError:
+                        return self.send_error(400)
+                    if (not name or name.strip(b' ') != name or re.search(rb'[\0-\x1f\x7f]',name)
+                            or not 1 <= count <= 100 or len(set(ids)) != count or max(ids) >= 100
+                            or any(record[3+count:103]) or k < 8190 or k == 50024
+                            or len({k//i for i in range(1,101)}) != 100):
+                        return self.send_error(400)
+                elif not any(presets[index]):
+                    return self.send_error(500)
+                presets[index] = record or bytes(135)
+                preset_rev = secrets.token_hex(4)
+            return self.reply(preset_rev.encode()+b''.join(presets),'application/octet-stream')
         if self.path == '/api/slots':
             if int(self.headers.get('Content-Length',0)):
                 return self.send_error(400)
@@ -126,6 +169,8 @@ class Web(BaseHTTPRequestHandler):
                     if d['size'] > d['space']:
                         return self.reply(b'full', 'text/plain', 409)
                     slots[i] = {k:v for k,v in cached.items() if k not in ('started','token')}
+                elif request == f"read/{key}" and item:
+                    return self.reply(item['body'], 'application/octet-stream')
                 elif request == f"load/{key}/{token}" and item:
                     cached.clear()
                     cached.update(item, token=secrets.token_hex(8))
@@ -187,7 +232,7 @@ class Web(BaseHTTPRequestHandler):
         if digest != expected:
             return self.reply('上传内容与手机文件不一致，已丢弃，请重新上传'.encode(), 'text/plain; charset=utf-8', 422)
         name = self.headers.get('X-File-Name', '')
-        cached.update(size=n, sha256=digest, filename=name if len(name) <= 180 else '')
+        cached.update(size=n, body=body, sha256=digest, filename=name if len(name) <= 180 else '')
         try:
             report = inspect(body)
             cached.update(total=report['blocks'],layout=check_layout(body[:report['body_bytes']]),

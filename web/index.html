@@ -7,12 +7,12 @@
 <link rel="icon" href="data:,">
 <title>FlashBridge</title>
 <style>
-:root{color-scheme:dark;--muted:#a1a1aa;--line:#27272a;--green:#34d399;--amber:#fbbf24;--red:#fb7185}
-*{box-sizing:border-box}body{background:#000;color:#f4f4f5;margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+:root{color-scheme:dark;--muted:#a1a1aa;--line:#27272a;--white:#fff;--red:#ff747a}
+*{box-sizing:border-box}body{background:#000;color:#f4f4f5;margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:512px;padding:26px 16px 32px;margin:auto}header,nav,.line,.cluster,button,.choose{display:flex;align-items:center}
 header,.line{justify-content:space-between;gap:12px}.cluster{gap:10px}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.65px;font-weight:650}h2{font-size:15px;font-weight:600}
 svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-#network{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--dot,var(--amber));box-shadow:0 0 0 3px color-mix(in srgb,var(--dot,var(--amber)) 15%,transparent)}
+#network{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--dot,var(--red));box-shadow:0 0 0 3px color-mix(in srgb,var(--dot,var(--red)) 15%,transparent)}
 nav{border:1px solid var(--line);border-radius:10px;background:#101011;padding:4px;margin:22px 0 18px}button,.choose{color:inherit;justify-content:center;background:none;font:inherit;font-weight:550;border:0;cursor:pointer;border-radius:7px;min-height:42px;gap:9px;-webkit-tap-highlight-color:transparent}
 nav button{flex:1;color:var(--muted);min-height:36px;font-size:13px}nav [aria-pressed=true]{background:#28282b;color:white;box-shadow:0 1px 3px #0005}
 .card{background:#0c0c0d;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:16px}
@@ -21,65 +21,119 @@ nav button{flex:1;color:var(--muted);min-height:36px;font-size:13px}nav [aria-pr
 #indicator{background:#161617;width:46px;height:46px;border:1px solid #303034;border-radius:12px;display:grid;place-items:center;flex:none}
 #device{font-size:17px;overflow-wrap:anywhere}.device-row{align-items:flex-start;gap:14px}.device-row>div{min-width:0}.hint{margin-top:5px}
 .tag{font-size:12px;white-space:nowrap;color:var(--muted)}.choose{position:relative;color:#101011;background:#f4f4f5;width:100%;margin-top:16px;min-height:46px;font-weight:650}
-#file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.choose:focus-within{outline:2px solid var(--green);outline-offset:4px}.choose:has(:disabled){opacity:.45}
-#clear{min-height:34px;font-size:13px;color:#fda4af;padding:0}button:active,.choose:active{opacity:.75}
+#file{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.choose:focus-within{outline:2px solid var(--white);outline-offset:4px}.choose:has(:disabled){opacity:.45}
+#clear{min-height:34px;font-size:13px;color:var(--red);padding:0}button:active,.choose:active{opacity:.75}
 #result{padding:16px 18px;border-top:1px solid var(--line)}#hash{display:block;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,monospace;margin:6px 0;color:#cdced4}
 #name,#notice,#classification,#filename{overflow-wrap:anywhere}
 #filename{min-width:0;font-size:14px;line-height:1.5}#clear{flex:none}
-#verified{font-size:13px;color:var(--green);margin-top:4px}
+#verified{font-size:13px;color:var(--white);margin-top:4px}
 #checksum{margin-top:12px}#checksum summary{color:var(--muted);font-size:12px}#notice{color:var(--red);margin-top:12px;font-size:13px}
-progress{accent-color:var(--green);width:100%;height:6px;display:block;margin:12px 0}
+progress{accent-color:var(--white);width:100%;height:6px;display:block;margin:12px 0}
 .help{display:flex;gap:9px;font-size:13px;color:var(--muted);padding:0 4px}.help svg{margin-top:2px}
 details{font-size:13px;color:var(--muted)}summary{cursor:pointer;color:#e4e4e7}details p{margin-top:12px}
 footer{font-size:12px;text-align:center;margin:26px auto;color:#81818a;letter-spacing:.2px}
 [hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
-#start,#confirm,#saveWifi{background:var(--green);color:#04180f;width:100%;min-height:46px;font-weight:650;margin-top:14px}
+#start,#confirm,#saveWifi{background:var(--white);color:#101010;width:100%;min-height:46px;font-weight:650;margin-top:14px}
 #start:disabled,#saveWifi:disabled{background:#28282b;color:#bbb;opacity:1}
-#stage{padding:15px 18px;border-top:1px solid var(--line)}#count{color:var(--green);font-variant-numeric:tabular-nums}
+#stage{padding:15px 18px;border-top:1px solid var(--line)}#count{color:var(--white);font-variant-numeric:tabular-nums}
 #stageMsg{overflow-wrap:anywhere}#stageTitle{font-size:14px}#stage[data-error=true] #stageTitle{color:var(--red)}
 dialog{width:min(400px,calc(100% - 28px));margin:auto;padding:20px;background:#141416;color:#f4f4f5;border:1px solid #36363b;border-radius:16px}
 dialog::backdrop{background:#000b}dialog h2{font-size:18px}dialog p{margin:12px 0;overflow-wrap:anywhere}
-#target{color:var(--amber)}#reviewFile{font-weight:600}#cancel{margin-top:6px;width:100%;color:#ccc}
-.check{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer}#accept{margin:2px 0;width:19px;height:19px;flex:none;accent-color:var(--green)}
+#target{color:var(--red)}#reviewFile{font-weight:600}#cancel{margin-top:6px;width:100%;color:#ccc}
+.check{display:flex;align-items:flex-start;gap:10px;margin:18px 0;cursor:pointer}#accept{margin:2px 0;width:19px;height:19px;flex:none;accent-color:var(--white)}
 .warning{padding:13px 15px;color:#fecaca;background:#2b1014;border:1px solid #722931;border-radius:10px;font-size:13px}
 .warning strong{display:block;color:#ff919c;font-size:15px;margin-bottom:3px}
 #safety{position:sticky;top:6px;z-index:2;margin:0 0 16px;box-shadow:0 6px 16px #0008}
 #wifi label{display:block;margin-top:17px;color:#e4e4e7;font-size:13px}
 #wifi input{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid #343439;border-radius:8px;background:#161618;font-family:inherit;font-size:16px;line-height:1.4;color:#fff}
-#wifi input:focus{outline:1px solid var(--green)}#wifi input:disabled{opacity:.55}
+#wifi input:focus{outline:1px solid var(--white)}#wifi input:disabled{opacity:.55}
 #wifi .tag{float:right}#wifiMsg,#wifiLock,#currentName{overflow-wrap:anywhere}
-#wifiMsg{margin-top:12px;color:var(--green)}#wifiMsg[data-error=true]{color:var(--red)}
-#wifiLock{color:var(--amber)}#currentName{color:#fff;font-weight:500}
-nav button{gap:6px;min-height:40px;white-space:nowrap;padding:0 4px}nav [aria-pressed=true] svg{color:var(--green)}
+#wifiMsg{margin-top:12px;color:var(--white)}#wifiMsg[data-error=true]{color:var(--red)}
+#wifiLock{color:var(--red)}#currentName{color:#fff;font-weight:500}
+nav button{flex-direction:column;gap:4px;min-height:56px;white-space:nowrap;padding:4px 2px;font-size:12px}nav svg{width:18px;height:18px}nav [aria-pressed=true] svg{color:var(--white)}
 #openInfo{border-radius:0;padding:0 18px;width:100%;justify-content:space-between;color:#c4c4cc;font-weight:400}
 #openInfo #id{font:13px ui-monospace,monospace;overflow-wrap:anywhere;text-align:left}#openInfo .cluster{gap:4px;flex:none}
 #info{padding:0 14px 12px}#info>.line{background:#141416;position:sticky;top:0;padding:8px 4px}
 #info .card{margin:0 0 8px}#closeInfo{width:42px;color:#ccc;font-size:17px}
 #choices{display:flex;gap:10px}#choices>*{flex:1}#openLibrary,#saveSlot{width:100%;min-height:46px;border:1px solid #3f3f46}
-#openLibrary{margin-top:10px}#saveSlot{margin-top:16px;color:var(--green)}
+#openLibrary{margin-top:10px}#saveSlot{margin-top:16px;color:var(--white)}
 #library .pad>.line{padding:0;border:none}
 #selection>div{min-width:0}#selectedName{overflow-wrap:anywhere;font-size:13px}
-#saveSelected,#toUpload{flex:none;font-size:13px;min-height:40px;color:var(--green);background:#0d2a21;padding:0 12px}
+#saveSelected,#toUpload{flex:none;font-size:13px;min-height:40px;color:var(--white);background:#252527;padding:0 12px}
 #emptyLib{text-align:center;padding:32px 16px}#emptyLib svg{color:var(--muted);margin-bottom:10px}
 #toUpload{margin:16px auto 0;min-width:110px}#pages{padding:4px 10px}#pages button{padding:0 12px}
-#library meter{width:100%;height:10px;display:block;accent-color:var(--green);margin:8px 0 0}
+#library meter{width:100%;height:10px;display:block;accent-color:var(--white);margin:8px 0 0}
 #library meter::-webkit-meter-bar{background:#28282b;border:0}
-#library meter::-webkit-meter-optimum-value{background:var(--green)}
-#libraryNote,#slotHint{overflow-wrap:anywhere;font-size:13px;color:var(--green);margin-top:10px}
-#libraryNote[data-error=true],#slotHint{color:var(--amber)}
-#resetWifi{width:100%;margin-top:12px;border:1px solid #3f3f46;color:#fdba74}
+#library meter::-webkit-meter-optimum-value{background:var(--white)}
+#libraryNote,#slotHint{overflow-wrap:anywhere;font-size:13px;color:var(--white);margin-top:10px}
+#libraryNote[data-error=true],#slotHint{color:var(--red)}
+#resetWifi{width:100%;margin-top:12px;border:1px solid #3f3f46;color:var(--red)}
 .saved{padding:13px 12px;display:flex;gap:8px;align-items:center}
 .saved+.saved{border-top:1px solid var(--line)}
 .saved .fileInfo{min-width:0;flex:1}
 .saved .slotName{overflow-wrap:anywhere;font-size:13px;font-weight:550;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.saved .num{font:12px ui-monospace,monospace;color:var(--green);padding:5px;background:#0d2a21;border-radius:6px}
+.saved .num{font:12px ui-monospace,monospace;color:var(--white);padding:5px;background:#252527;border-radius:6px}
 .saved .tag{display:block;margin-top:4px;font-size:11px;font-variant-numeric:tabular-nums}
 .saved button{flex:none;min-width:44px;min-height:42px;font-size:13px;background:#232326}
-.saved .remove{background:none;color:#fda4af}
+.saved .remove{background:none;color:var(--red)}
 #slotChoice{background:#222225;border:1px solid #3f3f46;color:#fff;width:100%;border-radius:8px;padding:12px 8px;font-size:16px}
-#act,#dismiss{width:100%;margin-top:10px}#act{background:var(--green);color:#04180f;font-weight:650}
-#act[data-danger=true]{background:#fda4af;color:#27090e}
-@media(max-width:360px){nav svg{display:none}.saved{gap:4px;padding:10px 8px}.saved .tag{white-space:normal}main{padding:20px 12px}.pad,.line{padding:14px}#indicator{display:none}}
+#act,#dismiss{width:100%;margin-top:10px}#act{background:var(--white);color:#101010;font-weight:650}
+#act[data-danger=true]{background:var(--red);color:#27090e}
+@media(max-width:360px){nav button{font-size:12px}.saved{gap:4px;padding:10px 8px}.saved .tag{white-space:normal}main{padding:20px 12px}.pad,.line{padding:14px}#indicator{display:none}}
+progress::-webkit-progress-bar{background:#29292b}
+progress::-webkit-progress-value{background:#fff}
+progress::-moz-progress-bar{background:#fff}
+#library meter::-moz-meter-bar{background:#fff}
+#library meter{background:#28282b;border:0;border-radius:4px;height:6px;overflow:hidden;margin:12px 0 8px}
+#sync,#spDialog{--surface:#222225;--stroke:#363639;overflow-wrap:anywhere}
+#sync button,#spDialog button{font-size:13px;min-height:40px;padding:0 11px}
+#sync .spTitle,#spDialog .spTitle{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#sync .spTitle h2{font-size:17px;letter-spacing:-.35px}
+#sync .spLink,#spDialog .spLink{padding:0 2px;color:#e4e4e7;font-weight:500;flex:none}
+#sync .spBar{margin:-7px 0 8px}
+.spRow{display:flex;align-items:center;gap:8px}.spRow>*{min-width:0}
+.spRow.equal>*{flex:1}.spRow.wrap{flex-wrap:wrap}.spLabel{font-size:13px;color:var(--muted)}
+#spModes{display:flex;padding:3px;background:#19191b;border-radius:9px;gap:2px}
+#spModes button{flex:1;padding:0;min-height:36px;color:var(--muted)}
+#spModes button[aria-pressed=true]{background:#fff;color:#090909;font-weight:650}
+#spIDs{display:flex;gap:6px;overflow:auto;margin:0 -2px 12px;padding:2px;scrollbar-width:thin}
+#spIDs button{min-height:34px;border:1px solid var(--stroke);flex:none;font-variant-numeric:tabular-nums;color:var(--muted)}
+#spIDs [aria-pressed=true]{background:var(--surface);color:white;border-color:#aaa}
+#sync .spOutline,#spDialog .spOutline{border:1px solid var(--stroke)}
+#sync .spMain,#spDialog .spMain{background:var(--white);color:#101010;font-weight:650;width:100%;min-height:44px}
+#sync .spMain:disabled,#spDialog .spMain:disabled{background:#29292c;color:#aaa;opacity:1}
+#sync .spRed,#spDialog .spRed{color:var(--red)}
+#sync .spActions,#spDialog .spActions{margin-top:12px}
+#sync .spField,#spDialog input:not([type=checkbox]){display:block;min-width:0;width:100%;background:#19191c;color:white;border:1px solid #414146;border-radius:8px;padding:10px 12px;line-height:1.3;font-family:inherit;font-size:16px;outline-color:white}
+#spK{font:600 30px/1.23 "SFMono-Regular",Consolas,monospace;letter-spacing:-.035em}
+#spCompare{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;border-block:1px solid var(--line);padding:14px 0}
+#spCompare>div+div{padding-left:16px;border-left:1px solid var(--line)}
+#spCompare b{display:block;margin-top:3px;font-size:17px;font-weight:550}
+#spBox{margin-top:10px}#spManual{margin-top:12px}#spKInput{margin:5px 0 10px}
+#spBox .spTitle:last-child{margin-bottom:-7px}#spRisk,#spMessage{margin:9px 0 0}
+#spDialog{max-height:88vh;max-height:88dvh;padding:0 18px 18px;overscroll-behavior:contain}
+#spDialog>.spTitle{position:sticky;top:0;background:#141416;z-index:1;padding:10px 0 8px}
+#spDialog h2{font-size:17px}#spDialog #spClose{font-size:18px;width:40px}
+#spDialog .spItem button{min-width:38px}#spDialog .spTitle button{flex:none}
+.spItem{padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+.spItem:first-child{border-top:0}.spItem:last-child{padding-bottom:0}
+.spItem strong{display:block;font-size:14px;font-weight:600}.spItem code{display:block;margin-top:6px;font-size:12px;white-space:normal}
+#spDialog .spItem .hint{margin:3px 0}
+.spList{max-height:39vh;overflow:auto;margin:10px 0}
+#spDialog table{width:100%;font:13px/1.6 ui-monospace,monospace;text-align:left;border-collapse:collapse}
+#spDialog th,#spDialog td{padding:6px 0;border-bottom:1px solid var(--line)}
+#spDialog th{font:12px sans-serif;color:var(--muted)}
+#spDialog input[type=checkbox]{flex:none;accent-color:white;width:18px;height:18px}
+#spDialog .spCheck{cursor:pointer;display:flex;gap:10px;padding:11px 0;align-items:center;border-bottom:1px solid var(--line)}
+#spDialog .spCheck span{min-width:0;font-size:13px}
+#spDialog .spBits{font:14px/1.9 "SFMono-Regular",Consolas,monospace;white-space:pre;color:#bbb}
+#spDialog mark{background:white;color:#111}
+#spResult .spRow button{padding:0 7px}
+#spFiles .spItem{padding:6px 0 12px}#spFiles .spItem .hint{margin-top:-2px}
+#sync .hint,#spDialog .hint{line-height:1.6}
+#spOutput{margin-bottom:16px}#spFiles:not(:empty){margin-top:12px}
+#sync #spGenerate{margin-top:12px}
+@media(max-width:355px){#sync .spRow{gap:6px}#sync button,#spDialog button{font-size:12px;padding:0 7px}#spResult .spRow button{padding:0 4px}#spDialog{padding:0 12px 14px}#spCompare .spLabel{font-size:12px}}
 </style>
 </head>
 <body>
@@ -91,6 +145,7 @@ nav button{gap:6px;min-height:40px;white-space:nowrap;padding:0 4px}nav [aria-pr
 <nav aria-label="功能">
   <button aria-pressed="true" id="homeTab"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>设备升级</button>
   <button aria-pressed="false" id="libraryTab"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3zM2 3h20v4H2zm7 8h6"/></svg>固件库</button>
+  <button aria-pressed="false" id="syncTab"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l3-8 4 16 4-13 2 5h4"/></svg>同步字</button>
   <button aria-pressed="false" id="wifiTab"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20v-.2"/></svg>热点设置</button>
 </nav>
 <div id="safety" class="warning" role="alert" hidden>
@@ -158,6 +213,46 @@ nav button{gap:6px;min-height:40px;white-space:nowrap;padding:0 4px}nav [aria-pr
   </div>
   <p class="help">载入只更换当前缓存。删除槽位不会清除缓存。</p>
 </section>
+<section id="sync" hidden>
+  <div class="card pad">
+    <div class="spTitle spBar"><h2>SyncPilot</h2><div class="spRow"><button class="spLink" id="spSupport">支持列表</button><button class="spLink" id="spManage">方案管理</button></div></div>
+    <div id="spModes" aria-label="同步字模式">
+      <button data-mode="auto" aria-pressed="true">智能推荐</button>
+      <button data-mode="manual" aria-pressed="false">手动输入</button>
+      <button data-mode="restore" aria-pressed="false">还原原厂</button>
+    </div>
+    <div id="spManual" hidden><label for="spKInput" class="spLabel">同步常数 K</label><input class="spField" id="spKInput" inputmode="numeric" maxlength="5" placeholder="8190–65535"></div>
+    <div id="spPreferred">
+      <div class="spTitle"><span class="spLabel">常用无线 ID · 按优先级</span><button id="spEdit" class="spLink">编辑 ID</button></div>
+      <div id="spIDs"></div>
+    </div>
+    <div id="spBox" hidden>
+      <div class="spTitle" id="spValue"><div><div class="spLabel">同步常数 K</div><div id="spK"></div></div><button id="spNext" class="spOutline">换一个</button></div>
+      <div id="spCompare">
+        <div><span class="spLabel">对比原厂 100 个 ID</span><b id="spStock"></b></div>
+        <div><span class="spLabel">对比本套其他 ID</span><b id="spLocal"></b></div>
+      </div>
+      <p class="hint spRed" id="spRisk" hidden></p>
+      <div class="spTitle" id="spDetails"><span class="spLabel" id="spCurrent"></span><button class="spLink" id="spAll">详细分析 ›</button></div>
+    </div>
+    <p class="hint" id="spMessage" role="status">正在加载 SyncPilot…</p>
+  </div>
+  <div class="card pad">
+    <div class="spTitle"><h2>固件处理</h2><span id="spCount" class="tag">可多选</span></div>
+    <p class="hint" id="spHint">引闪器和接收灯各用对应的原厂 BIN，共用同一个同步常数。</p>
+    <div class="spRow equal spActions"><button class="spOutline" id="spPhone">手机选择</button><button class="spOutline" id="spLibrary">从固件库选择</button></div>
+    <input type="file" hidden id="spFile" accept=".bin,application/octet-stream" multiple>
+    <input type="file" hidden id="spImport" accept=".json,application/json">
+    <div id="spFiles"></div>
+    <button id="spGenerate" class="spMain" disabled>检查并生成固件</button>
+    <p class="hint" role="status" id="spStatus" hidden></p>
+  </div>
+  <div class="card pad" id="spOutput" hidden>
+    <div class="spTitle"><h2>生成结果</h2><button id="spZip" class="spLink">下载 ZIP</button></div>
+    <div id="spResult"></div>
+  </div>
+  <p class="help">仅经过离线验证。请保留原厂固件，刷写前核对机型和硬件版本。生成文件不会自动写入设备。</p>
+</section>
 <section id="wifi" hidden>
   <form id="wifiForm" class="card pad" autocomplete="off">
     <h2>Wi-Fi 热点</h2>
@@ -184,6 +279,10 @@ nav button{gap:6px;min-height:40px;white-space:nowrap;padding:0 4px}nav [aria-pr
 </section>
 <footer>FlashBridge <span id="version"></span>　·　Ha.</footer>
 </main>
+<dialog id="spDialog" aria-labelledby="spHeading">
+  <div class="spTitle"><h2 id="spHeading"></h2><button id="spClose" aria-label="关闭窗口" autofocus>✕</button></div>
+  <div id="spBody"></div><p id="spError" role="alert" class="spRed" hidden></p>
+</dialog>
 <dialog id="info" aria-labelledby="infoTitle">
   <div class="line"><h2 id="infoTitle">连接详情</h2><button id="closeInfo" aria-label="关闭">✕</button></div>
   <div class="card">
@@ -219,6 +318,7 @@ nav button{gap:6px;min-height:40px;white-space:nowrap;padding:0 4px}nav [aria-pr
   <label class="check"><input type="checkbox" id="accept"><span id="acceptText"></span></label>
   <button id="confirm" disabled>确认写入</button><button id="cancel" autofocus>取消</button>
 </dialog>
+<script src="/hash.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -304,7 +404,7 @@ function safety(active,offline=false){
  const msg=offline?'网页连接中断，设备可能仍在写入。请保持供电和 USB 连接，重连热点查看进度。':'保持开发板供电线和设备 USB 数据线连接，不要关机或按复位键。';
  if($('safetyText').textContent!==msg)text('safetyText',msg);
 }
-const tabs=['home','library','wifi'];
+const tabs=['home','library','sync','wifi'];
 for(const name of tabs) $(name+'Tab').onclick=()=>switchTab(name);
 function switchTab(name){
  for(const other of tabs){
@@ -312,6 +412,7 @@ function switchTab(name){
   $(other+'Tab').setAttribute('aria-pressed',String(other===name));
  }
  window.scrollTo(0,0);
+ if(name==='sync')window.syncPilot?.open();
 }
 $('openInfo').onclick=()=>$('info').showModal();
 $('closeInfo').onclick=()=>$('info').close();
@@ -522,12 +623,13 @@ function buttons(){
  for(const b of $('savedList').querySelectorAll('button'))b.disabled=lock;
  for(const name of tabs)$(name+'Tab').disabled=busy;
  wifiButtons(lock);
+ window.syncPilot?.refresh();
 }
 function show(d){
  online=!!d; d=d||{state:'offline'};
  const state=states[d.state]||states.io_error;
  text('net',online?'热点已连接':'连接中断');
- $('network').style.setProperty('--dot',online?'var(--green)':'var(--red)');
+ $('network').style.setProperty('--dot',online?'var(--white)':'var(--red)');
  text('device',d.identity||state[0]); text('reason',state[1]); text('detail',state[0]);
  const ids=d.vid?hex(d.vid)+' / '+hex(d.pid):'—';
  text('ids',ids); text('id',d.product||ids);
@@ -575,50 +677,6 @@ async function poll(){
  finally{clearTimeout(timer)}
 }
 function notify(s){$('notice').textContent=s; $('notice').hidden=!s}
-// WebCrypto is often unavailable on http://192.168.4.1. Keep SHA-256 offline
-// on those browsers too. The uploader limits the input to 4 MiB.
-function sha256Local(buffer){
- const k=[
-  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
- ];
- const h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
- const r=(v,n)=>(v>>>n)|(v<<(32-n)), w=new Uint32Array(64);
- const length=buffer.byteLength, padded=new Uint8Array(Math.ceil((length+9)/64)*64);
- padded.set(new Uint8Array(buffer)); padded[length]=128;
- const data=new DataView(padded.buffer);
- data.setUint32(padded.length-4,length*8);
- for(let pos=0;pos<padded.length;pos+=64){
-  for(let i=0;i<16;i++) w[i]=data.getUint32(pos+i*4);
-  for(let i=16;i<64;i++){
-   const x=w[i-15],y=w[i-2];
-   w[i]=w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10));
-  }
-  let [a,b,c,d,e,f,g,z]=h;
-  for(let i=0;i<64;i++){
-   const t1=z+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+k[i]+w[i];
-   const t2=(r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c));
-   z=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
-  }
-  h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=z;
- }
- return Array.from(h,x=>x.toString(16).padStart(8,'0')).join('');
-}
-async function fileHash(buffer){
- if(globalThis.crypto && globalThis.crypto.subtle){
-  try{
-   const digest=await globalThis.crypto.subtle.digest('SHA-256',buffer);
-   return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-  }catch(e){ /* local fallback */ }
- }
- return sha256Local(buffer);
-}
 function nameHeader(value){
  const chars=Array.from(value);
  let encoded=encodeURIComponent(value);
@@ -634,7 +692,7 @@ function nameHeader(value){
 function displayName(value){
  try{return decodeURIComponent(value||'')||'已上传 BIN'}catch(e){return '已上传 BIN'}
 }
-async function send(file){
+async function send(file,afterUpload,generatedHash){
  if(busy||!online||snapshot?.active) return;
  if(file&&(!/\.bin$/i.test(file.name)||!file.size||file.size>limit)){
   notify('请选择非空的 .bin 文件，最大 '+mib(limit)+'。'); return;
@@ -649,6 +707,7 @@ async function send(file){
    body=await file.arrayBuffer();
    if(body.byteLength!==file.size) throw Error();
    expected=await fileHash(body);
+   if(generatedHash&&expected!==generatedHash)throw Error();
   }catch(e){
    busy=false; $('upload').hidden=true; buttons();
    notify('手机无法读取所选文件，请重新选择。'); poll(); return;
@@ -673,7 +732,7 @@ async function send(file){
    try{
     const d=JSON.parse(x.responseText);
     if(file && (d.size!==file.size||d.sha256!==expected)) throw Error();
-    $('checksum').open=false; show(d); return;
+    $('checksum').open=false; show(d); if(afterUpload)afterUpload(d); return;
    }catch(e){
     notify('未能核对上传结果，请刷新页面后重试。'); show(null); poll(); return;
    }
@@ -688,5 +747,6 @@ document.addEventListener('visibilitychange',poll);
 async function refresh(){await poll();setTimeout(refresh,1000)}
 refresh();
 </script>
+<script src="/sync.js" onerror="document.getElementById('spMessage').textContent='同步字组件加载失败，请重新连接并刷新。'"></script>
 </body>
 </html>

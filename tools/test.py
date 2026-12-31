@@ -17,6 +17,7 @@ def main():
     out.mkdir(exist_ok=True, parents=True)
     cases = {
         "model": ["model"],
+        "preset": ["preset", "hotspot"],
         "hotspot": ["hotspot"],
         "upgrade": ["model", "upgrade"],
         "slots": ["model", "slots"],
@@ -34,6 +35,7 @@ def main():
             f"tests/test_{name}.c", *sources, "-o", binary, *libs)
         run(binary)
     run("node", "tests/test_upload.js")
+    run("node", "tests/test_sync.js")
     run(sys.executable, "-B", "tests/test_preview.py")
 
 

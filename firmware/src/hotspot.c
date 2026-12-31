@@ -3,7 +3,7 @@
 
 // A Wi-Fi name is limited by encoded bytes. Reject embedded controls, overlong
 // encoding, surrogate code points and incomplete UTF-8 sequences.
-static bool valid_name(const uint8_t *name, size_t size)
+bool fb_valid_name(const uint8_t *name, size_t size)
 {
     if (!size || size > FB_SSID_MAX || name[0] == ' ' || name[size-1] == ' ') return false;
     for (size_t i = 0; i < size; ) {
@@ -25,7 +25,7 @@ bool fb_ap_valid(const fb_ap_t *config)
     const char *name_end = memchr(config->name, 0, sizeof(config->name));
     const char *end = memchr(config->password, 0, sizeof(config->password));
     if (!name_end || !end || end - config->password < 8 ||
-        !valid_name((const uint8_t *)config->name, name_end - config->name)) return false;
+        !fb_valid_name((const uint8_t *)config->name, name_end - config->name)) return false;
     for (const char *p = config->password; p < end; ++p)
         if ((unsigned char)*p < 32 || (unsigned char)*p > 126) return false;
     return true;

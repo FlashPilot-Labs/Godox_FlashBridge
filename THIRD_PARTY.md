@@ -1,12 +1,13 @@
 # FlashBridge 第三方声明
 
-FlashBridge 0.5 · Copyright © 2026 Ha. · [GNU GPL version 3](LICENSE)
+FlashBridge 0.6 · Copyright © 2026 Ha. · [GNU GPL version 3](LICENSE)
 
 FlashBridge 的原创部分采用 `GPL-3.0-only`。下列组件保留各自版权与许可。固件中的第三方实现、工具链和独立的神牛产品均不因本项目发布而变更许可。
 
 ## 源码与构建
 
-- [FlashBridge v0.5 对应源码](https://github.com/FlashPilot-Labs/Godox_FlashBridge/tree/v0.5) · [源码 ZIP](https://github.com/FlashPilot-Labs/Godox_FlashBridge/archive/refs/tags/v0.5.zip) · [编译与安装](https://github.com/FlashPilot-Labs/Godox_FlashBridge/blob/v0.5/docs/编译指南.md)
+- [FlashBridge 源码仓库](https://github.com/FlashPilot-Labs/Godox_FlashBridge) · 重新构建请使用与固件同版本的源码及其编译指南。
+- [SyncPilot 0.1](https://github.com/FlashPilot-Labs/Godox_SyncPilot) · Copyright © 2026 Ha. · GPL-3.0-only。复用了推荐算法、文件处理和 79 条设备指纹，为普通 HTTP 增加摘要兼容处理。
 - [PlatformIO espressif32 7.1.3](https://github.com/platformio/platform-espressif32/tree/v7.1.3) 提供构建环境。依赖由构建系统取得，源码包不含整个 SDK、工具链和本机缓存。
 - [ESP-IDF v6.1](https://github.com/espressif/esp-idf/tree/v6.1) 对应 PlatformIO 的 `framework-espidf 4.60100.0`。需要完整 SDK 时请同时取得该版本引用的子模块。Wi-Fi、PHY、共存等库由厂商以预编译形式提供，适用其随附许可。
 - [Espressif USB Host 1.6.1](https://github.com/espressif/esp-usb/tree/7d9431146f9078ebe4f0ac94e9a69e88cee64deb/host/usb) 由 IDF Component Manager 获取。

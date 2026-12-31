@@ -1,5 +1,8 @@
 #include "bridge.h"
 #include "slots.h"
+#include "preset.h"
+#include "nvs.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include "esp_heap_caps.h"
@@ -11,6 +14,26 @@
 #include "psa/crypto.h"
 
 extern const char page[] asm("_binary_index_html_start");
+
+extern const char hash_js[] asm("_binary_hash_js_start");
+extern const char ui_js[] asm("_binary_ui_js_start");
+extern const char analysis_js[] asm("_binary_analysis_js_start");
+extern const char firmware_js[] asm("_binary_firmware_js_start");
+extern const char profiles[] asm("_binary_devices_json_start");
+extern const char worker_js[] asm("_binary_worker_js_start");
+
+// Only the dedicated worker receives the SyncPilot device profiles.
+static esp_err_t script(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/javascript; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (!strcmp(req->uri, "/hash.js")) return httpd_resp_sendstr(req, hash_js);
+    if (!strcmp(req->uri, "/sync.js")) return httpd_resp_sendstr(req, ui_js);
+    const char *parts[] = {hash_js, analysis_js, firmware_js, "\nconst PROFILES=", profiles, ";\n", worker_js};
+    for (size_t i = 0; i < sizeof(parts)/sizeof(parts[0]); ++i)
+        if (httpd_resp_sendstr_chunk(req, parts[i]) != ESP_OK) return ESP_FAIL;
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
 
 // HTTP is serialized on core 0. The queued job owns the immutable cache
 // until the USB task publishes a terminal snapshot.
@@ -186,6 +209,92 @@ static void publish_image(void)
     snprintf(token, sizeof(token), "%08x%08x", (unsigned)esp_random(), (unsigned)esp_random());
 }
 
+static esp_err_t stream_slot(httpd_req_t *req, unsigned index)
+{
+    // The serialized HTTP handler pins this directory revision for the transfer.
+    // The phone checks the length and stored digest before processing the copy.
+    uint8_t *buf = malloc(FB_PAGE_SIZE);
+    if (!buf) return reject(req, "503 Service Unavailable", "内存不足，稍后重试");
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    size_t size = library.dir.entry[index].size;
+    esp_err_t result = ESP_OK;
+    for (size_t pos = 0; pos < size; pos += FB_PAGE_SIZE) {
+        size_t n = size - pos < FB_PAGE_SIZE ? size - pos : FB_PAGE_SIZE;
+        if (!fb_read_chunk(&library, index, pos, buf, n) ||
+            httpd_resp_send_chunk(req, (char *)buf, n) != ESP_OK) {
+            result = ESP_FAIL;
+            break;
+        }
+    }
+    free(buf);
+    return result == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : result;
+}
+
+// Each slot is an independent versioned NVS value. No preset data in status or logs.
+static esp_err_t presets(httpd_req_t *req)
+{
+    static char revision[9];
+    char action[32];
+    if (!local_action(req) ||
+        httpd_req_get_hdr_value_str(req, "X-Preset-Action", action, sizeof(action)) != ESP_OK)
+        return reject(req, "400 Bad Request", "方案请求无效");
+    if (fb_progress().active) return reject(req, "409 Conflict", "升级期间不能操作方案");
+    bool list = !strcmp(action, "list"), save = !strncmp(action, "save/", 5);
+    int selected = -1;
+    if (!list && *revision) {
+        for (unsigned i = 0; i < FB_PRESET_COUNT; ++i) {
+            char expected[32];
+            snprintf(expected, sizeof(expected), "%s/%u/%s", save ? "save" : "delete", i + 1, revision);
+            if (!strcmp(action, expected)) selected = (int)i;
+        }
+    }
+    if (!list && selected < 0) return reject(req, "409 Conflict", "方案已变化，请重新打开方案管理");
+    fb_preset_t incoming;
+    if (req->content_len != (save ? sizeof(incoming) : 0))
+        return reject(req, "400 Bad Request", "方案长度无效");
+    if (save) {
+        size_t n = 0;
+        while (n < sizeof(incoming)) {
+            int got = httpd_req_recv(req, (char *)&incoming + n, sizeof(incoming) - n);
+            if (got <= 0) return reject(req, "408 Request Timeout", "方案接收失败");
+            n += got;
+        }
+        if (!fb_preset_valid(&incoming)) return reject(req, "400 Bad Request", "方案内容无效");
+    }
+    nvs_handle_t h;
+    if (nvs_open("flashbridge", NVS_READWRITE, &h) != ESP_OK)
+        return reject(req, "503 Service Unavailable", "方案存储不可用");
+    const char *keys[FB_PRESET_COUNT] = {"sp1_1", "sp1_2", "sp1_3", "sp1_4", "sp1_5"};
+    esp_err_t err = ESP_OK;
+    if (!list) {
+        err = save ? nvs_set_blob(h, keys[selected], &incoming, sizeof(incoming))
+                   : nvs_erase_key(h, keys[selected]);
+        if (err == ESP_OK) err = nvs_commit(h);
+        revision[0] = 0;  // Even an uncertain write must invalidate stale forms.
+    }
+    struct {
+        char rev[8];
+        fb_preset_t slots[FB_PRESET_COUNT];
+    } reply = {0};
+    for (unsigned i = 0; err == ESP_OK && i < FB_PRESET_COUNT; ++i) {
+        fb_preset_t *p = &reply.slots[i];
+        size_t len = sizeof(*p);
+        err = nvs_get_blob(h, keys[i], p, &len);
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+        else if (err == ESP_OK && (len != sizeof(*p) || !fb_preset_valid(p))) err = ESP_FAIL;
+    }
+    nvs_close(h);
+    if (err != ESP_OK || (save && memcmp(&incoming, &reply.slots[selected], sizeof(incoming))) ||
+        (!list && !save && reply.slots[selected].count))
+        return reject(req, "500 Internal Server Error", "请重新打开方案管理，核对存储结果");
+    if (!*revision) snprintf(revision, sizeof(revision), "%08x", (unsigned)esp_random());
+    memcpy(reply.rev, revision, sizeof(reply.rev));
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, (const char *)&reply, sizeof(reply));
+}
+
 // Bind the slot, directory revision and selected file to the user's action.
 // A stale page must never overwrite another file or restore an old approval.
 static esp_err_t slot_action(httpd_req_t *req)
@@ -215,6 +324,8 @@ static esp_err_t slot_action(httpd_req_t *req)
             return status(req);
         }
         if (!e->size) continue;
+        snprintf(expected, sizeof(expected), "read/%u/%s", i + 1, slot_rev);
+        if (!strcmp(supplied, expected)) return stream_slot(req, i);
         snprintf(expected, sizeof(expected), "load/%u/%s/%s", i + 1, slot_rev, current.size ? token : "-");
         if (!strcmp(supplied, expected)) {
             if (!fb_load(&library, i, &current, cache))
@@ -321,6 +432,7 @@ esp_err_t fb_http_start(QueueHandle_t state)
     else ESP_LOGW("bridge", "Firmware library unavailable");
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.core_id = 0;
+    config.max_uri_handlers = 12;
     config.stack_size = 10240;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 6;
@@ -329,6 +441,10 @@ esp_err_t fb_http_start(QueueHandle_t state)
     if (err != ESP_OK) return err;
     const httpd_uri_t routes[] = {
         { .uri = "/", .method = HTTP_GET, .handler = home },
+        { .uri = "/hash.js", .method = HTTP_GET, .handler = script },
+        { .uri = "/sync.js", .method = HTTP_GET, .handler = script },
+        { .uri = "/sync-worker.js", .method = HTTP_GET, .handler = script },
+        { .uri = "/api/presets", .method = HTTP_POST, .handler = presets },
         { .uri = "/api/status", .method = HTTP_GET, .handler = status },
         { .uri = "/api/image", .method = HTTP_POST, .handler = upload },
         { .uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_settings },

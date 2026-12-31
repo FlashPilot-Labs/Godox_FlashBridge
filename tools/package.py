@@ -25,8 +25,9 @@ if (len(boot) > 0x8000 or len(table) > 0x1000 or table[128:130] != b'\xeb\xeb' o
         struct.unpack_from("<HBBII",table,64) != (0x50aa,0,0,0x10000,0x400000) or
         len(app) > 0x400000):
     raise SystemExit("Unexpected layout or overlapping partitions")
-if (root/"web"/"index.html").read_bytes() + b'\0' not in app:
-    raise SystemExit("Embedded page does not match web/index.html")
+for asset in (root/"web").rglob("*"):
+    if asset.suffix in (".html", ".js", ".json") and asset.read_bytes() + b'\0' not in app:
+        raise SystemExit("Embedded asset mismatch: " + asset.name)
 for entry in (root/"firmware"/"src").glob('*.[ch]'):
     if entry.stat().st_mtime > files[2][1].stat().st_mtime:
         raise SystemExit("Rebuild before packaging the changed source")

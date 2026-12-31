@@ -90,6 +90,15 @@ int main(int argc, char **argv)
     img = sample(35 * FB_EXTENT + 1, 77);
     assert(fb_save(&lib, 1, &img, src) == FB_SAVED);
     check(1, &img); // non-contiguous allocation
+    memset(out, 0, img.size);
+    assert(!fb_read_chunk(&lib, 1, img.size, out, 1));
+    assert(!fb_read_chunk(&lib, 1, img.size - 1, out, 2));
+    assert(!fb_read_chunk(&lib, 3, 0, out, 1));
+    for (unsigned pos = 0; pos < img.size; pos += 4081) {
+        unsigned n = img.size - pos < 4081 ? img.size - pos : 4081;
+        assert(fb_read_chunk(&lib, 1, pos, out + pos, n));
+    }
+    assert(!memcmp(src, out, img.size));
     assert(!memcmp(src, out, img.size));
     assert(fb_save(&lib, 3, &img, src) == FB_FULL);
     unsigned before = programs;

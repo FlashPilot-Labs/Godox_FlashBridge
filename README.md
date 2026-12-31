@@ -1,7 +1,7 @@
 ![FlashBridge · 用手机为神牛设备升级固件](docs/images/flashbridge.png)
 
 <p align="center">
-  <a href="https://github.com/FlashPilot-Labs/Godox_FlashBridge/releases/latest"><img alt="下载 FlashBridge 0.5" src="https://img.shields.io/badge/FlashBridge-0.5-31cc99?style=flat-square"></a>
+  <a href="https://github.com/FlashPilot-Labs/Godox_FlashBridge/releases/latest"><img alt="下载 FlashBridge 最新发布版" src="https://img.shields.io/badge/FlashBridge-Releases-ffffff?style=flat-square"></a>
   <a href="docs/硬件连接.md"><img alt="ESP32-S3 N16R8" src="https://img.shields.io/badge/ESP32--S3-N16R8-526575?style=flat-square"></a>
   <a href="LICENSE"><img alt="GPLv3" src="https://img.shields.io/badge/License-GPLv3-526575?style=flat-square"></a>
 </p>
@@ -18,16 +18,17 @@
 
 **FlashBridge** 让你用手机浏览器为兼容的神牛设备升级固件。开发板通电后会建立 Wi-Fi 热点。手机把 BIN 文件传给开发板，开发板通过 USB 连接设备，等你确认后再写入。现场无需互联网，也不用安装手机 App。
 
-常用固件可以保存在开发板上。下次使用时，打开「固件库」选择文件就行。
+0.6 在网页中加入了 [SyncPilot](https://github.com/FlashPilot-Labs/Godox_SyncPilot)。可以先在手机上为引闪器和接收灯生成同一套无线同步字方案，再将各自的固件存入开发板。
 
-| 设备升级 | 固件库 | 热点设置 |
-| :---: | :---: | :---: |
-| ![检测 USB 连接、选择并上传固件](docs/images/device.png) | ![查看板载容量、载入或删除固件](docs/images/library.png) | ![修改热点名称和密码、恢复默认热点](docs/images/hotspot.png) |
+| 设备升级 | 固件库 | 同步字 | 热点设置 |
+| :---: | :---: | :---: | :---: |
+| ![检测 USB 连接、选择并上传固件](docs/images/device.png) | ![查看板载容量、载入或删除固件](docs/images/library.png) | ![配置同步字和常用 ID](docs/images/sync.png) | ![修改热点名称和密码、恢复默认热点](docs/images/hotspot.png) |
 
 *截图来自本地演示页面，文件和容量为模拟数据。*
 
 - **设备升级**　浏览器和开发板分别计算 SHA-256，核对上传内容。写入进度按设备已应答的数据块显示。
 - **固件库**　10 个槽位共享 11.875 MiB，单个文件最大 4 MiB。支持断电保存、载入、覆盖和删除。载入后仍需手动确认升级。
+- **同步字**　智能推荐、手动输入、还原原厂。保存 5 套方案，支持 JSON 互通、批量生成和 ZIP 下载。[查看操作步骤](docs/使用指南.md#同步字)。
 - **热点设置**　自定义名称和密码。可在网页恢复默认热点，也可以在正常启动后长按 BOOT 5 秒恢复。已保存的固件会保留。
 
 ## 第一次使用
@@ -45,6 +46,8 @@
 ## 兼容性
 
 本项目为独立开发的第三方工具。不同机型的升级协议可能不同，能检测到 USB 设备并不代表可以安全写入。请先阅读[兼容性与人工确认](docs/使用指南.md#兼容性与人工确认)及[异常处理](docs/使用指南.md#异常处理)。
+
+同步字指纹仅用于修改与还原文件。79 份样本经过离线验证，机身启动和无线互通需实测。普通升级沿用原有检查，不要求匹配这份清单。
 
 ## 参与开发
 

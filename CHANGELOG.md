@@ -1,5 +1,11 @@
 # FlashBridge 更新记录
 
+## 0.6
+
+- 新增「同步字」栏目。支持推荐、手动输入、比对、批量处理、还原、下载、存入固件库和转到设备升级。
+- 新增 5 个独立板载方案槽位，支持导入与导出 SyncPilot JSON。固件库可分块读取副本。
+- 四栏手机界面使用黑白灰，警告和危险操作使用红色。普通升级规则和现有分区布局保持不变。
+
 ## [0.5](https://github.com/FlashPilot-Labs/Godox_FlashBridge/releases/tag/v0.5)
 
 首个公开发行版。

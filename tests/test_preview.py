@@ -70,7 +70,7 @@ class TestUpload(unittest.TestCase):
         with self.assertRaises(HTTPError) as ex:
             self.wifi(b'',wifi['wifiRev'],reset=True)
         self.assertEqual(ex.exception.code,409)
-        for action in ['start','clear','image','slots']:
+        for action in ['start','clear','image','slots','presets']:
             with self.assertRaises(HTTPError) as ex:
                 self.send(action,b'',confirm=new)
             self.assertEqual(ex.exception.code,409)
@@ -175,6 +175,42 @@ class TestUpload(unittest.TestCase):
                 self.send('image',b'New.bin',received)
             self.assertEqual(exc.exception.code,code)
         self.assertEqual(self.send('status')['size'],0)
+
+    def test_read_slot_keeps_upgrade_cache(self):
+        first, second = b'first', b'second'
+        d = self.send('image', first, hashlib.sha256(first).hexdigest())
+        saved = self.send('slots', b'', slot=f"save/3/{d['slotRev']}/{d['token']}")
+        after = self.send('image', second, hashlib.sha256(second).hexdigest())
+        req = Request(self.url+'slots',data=b'',headers={'X-FlashBridge':'1',
+                      'X-Slot-Action':"read/3/"+saved['slotRev']})
+        with urlopen(req, timeout=5) as r:
+            self.assertEqual(r.read(), first)
+        self.assertEqual(after,self.send('status'))
+        self.send('slots',b'',slot="delete/3/"+saved['slotRev'])
+        with self.assertRaises(HTTPError) as e:
+            urlopen(req, timeout=5)
+        self.assertEqual(e.exception.code,409)
+
+    def test_presets(self):
+        def call(action,data=b''):
+            req = Request(self.url+'presets',data=data,headers={'X-FlashBridge':'1','X-Preset-Action':action})
+            with urlopen(req, timeout=5) as r:
+                return r.read()
+        initial=call('list')
+        self.assertEqual(len(initial),683)
+        rev=initial[:8].decode()
+        item=(14858).to_bytes(2,'little')+bytes([2,1,25])+bytes(98)+'影棚'.encode().ljust(32,b'\0')
+        for bad in [item[:-1], bytes(135), item[:4]+b'\x01'+item[5:]]:
+            with self.assertRaises(HTTPError) as e:
+                call('save/5/'+rev,bad)
+            self.assertEqual(e.exception.code,400)
+        saved=call('save/5/'+rev,item)
+        self.assertEqual(saved[-135:],item)
+        self.assertEqual(call('list'),saved)
+        with self.assertRaises(HTTPError) as e:
+            call('delete/5/'+rev)
+        self.assertEqual(e.exception.code,409)
+        self.assertEqual(call('delete/5/'+saved[:8].decode())[-135:],bytes(135))
 
     def test_footer(self):
         body=b'abc'+hashlib.md5(b'abc').digest()+b'X3S'+bytes.fromhex('03 00 aa 55 66 99 77 88 22 33')
